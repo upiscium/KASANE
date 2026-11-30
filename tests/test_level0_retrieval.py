@@ -1405,3 +1405,10 @@ def test_write_rejects_malformed_conditions(repository: VaultRepository) -> None
             actor="writer",
         )
     assert repository.list_knowledge() == []
+
+
+def test_context_integral_float_is_normalized_to_integer() -> None:
+    value = {**request("q"), "context": {"count": 1.0}}
+    assert REQUEST_VALIDATOR.is_valid(value)
+    context = parse_retrieval_request(value).context
+    assert context == {"count": 1} and type(context["count"]) is int

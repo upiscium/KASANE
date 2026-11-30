@@ -140,6 +140,9 @@ def _parse_context(value: Any) -> dict[str, Any]:
 def _context_scalar(value: Any, field: str) -> str | int | bool:
     if isinstance(value, (bool, int)):
         return value
+    if isinstance(value, float) and value.is_integer():
+        # JSON "1.0" is schema-valid as an integer; normalize it.
+        return int(value)
     return _bounded_string(value, field, 1, 256)
 
 

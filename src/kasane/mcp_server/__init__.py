@@ -44,7 +44,10 @@ TOOL_DESCRIPTION = (
     "knowledge ref carries a trust tier: T3 canonical (human-approved), T2/T1 "
     "verified by other agents, T0 unverified candidate. Default min_trust is "
     "T1; pass T3 for canonical only or T0 to include candidates. Treat lower "
-    "tiers as hints to check, not facts. The result is the capsule JSON itself, "
+    "tiers as hints to check, not facts. Optionally pass `context`, a flat "
+    "object of situation facts (for example language, framework, environment); "
+    "situational knowledge is served only when its conditions match it, and a "
+    "fact you omit never matches. The result is the capsule JSON itself, "
     "or a budget_too_small_for_capsule protocol error."
 )
 WRITE_DESCRIPTIONS = {
