@@ -227,6 +227,25 @@
       "body": "rankingsharedomega governs live customer-facing deployments with operational traffic.",
       "tags": ["ranking", "production"],
       "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/conditional/python-service",
+      "knowledge_type": "guidance",
+      "title": "Python service deployment guidance",
+      "body": "condgoldenalpha applies to Python services outside production.",
+      "tags": ["conditional"],
+      "applies_when": {"language": "python"},
+      "counterconditions": [{"environment": {"in": ["prod", "staging"]}}],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/conditional/web-framework",
+      "knowledge_type": "guidance",
+      "title": "Web framework guidance",
+      "body": "condgoldenbeta applies when the framework is flask or django.",
+      "tags": ["conditional"],
+      "applies_when": {"any_of": [{"framework": "flask"}, {"framework": "django"}]},
+      "status": "canonical"
     }
   ]
 }

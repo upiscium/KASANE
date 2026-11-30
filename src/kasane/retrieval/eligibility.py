@@ -1,17 +1,19 @@
 """Deterministic eligibility policy for retrieval candidates.
 
-This module deliberately only answers whether a live record may enter a
-retrieval candidate set.  Applicability and counterconditions are reserved for
-an evaluator, so any non-empty value remains ineligible here.
+This module answers whether a live record may enter a retrieval candidate set.
+`applies_when` / `counterconditions` are matched against the request context
+with the deterministic grammar in `kasane.conditions`; anything that does not
+match (including malformed conditions and unknown context keys) is excluded.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
+from kasane.conditions import conditions_match, has_conditions
 from kasane.vault.models import KnowledgeRecord, KnowledgeStatus
 
 TierResolver = Callable[[KnowledgeRecord], int]
@@ -62,6 +64,7 @@ class RetrievalEligibility:
         now: datetime,
         min_trust: int = CANONICAL_TIER,
         tier_of: TierResolver | None = None,
+        context: Mapping[str, Any] | None = None,
     ) -> EligibilityResult:
         """Return the policy outcome without mutating the record or request."""
 
@@ -79,7 +82,9 @@ class RetrievalEligibility:
                 "malformed_freshness" if freshness == "malformed" else "stale"
             )
             return EligibilityResult(False, specificity, freshness, reason)
-        if has_unevaluated_conditions(record):
+        if has_unevaluated_conditions(record) and not conditions_match(
+            record.applies_when, record.counterconditions, context
+        ):
             return EligibilityResult(False, specificity, freshness, "applicability")
         return EligibilityResult(True, specificity, freshness, None)
 
@@ -90,11 +95,12 @@ class RetrievalEligibility:
         now: datetime,
         min_trust: int = CANONICAL_TIER,
         tier_of: TierResolver | None = None,
+        context: Mapping[str, Any] | None = None,
     ) -> tuple[list[KnowledgeRecord], EligibilityCounts]:
         eligible: list[KnowledgeRecord] = []
         excluded = {reason: 0 for reason in _EXCLUSION_REASONS}
         for record in records:
-            result = self.evaluate(record, scope, now, min_trust, tier_of)
+            result = self.evaluate(record, scope, now, min_trust, tier_of, context)
             if result.eligible:
                 eligible.append(record)
             else:
@@ -162,8 +168,6 @@ def record_freshness(stale_after: str | None, now: datetime) -> Freshness:
 
 
 def has_unevaluated_conditions(record: KnowledgeRecord) -> bool:
-    applies_when_empty = record.applies_when is None or record.applies_when in ({}, [])
-    counterconditions_empty = (
-        record.counterconditions is None or record.counterconditions in ({}, [])
-    )
-    return not applies_when_empty or not counterconditions_empty
+    """Whether the record carries any (non-empty) conditions to evaluate."""
+
+    return has_conditions(record.applies_when, record.counterconditions)

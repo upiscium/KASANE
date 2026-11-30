@@ -255,7 +255,7 @@ def test_schemas_are_valid_draft_2020_12() -> None:
 def test_every_schema_id_is_a_kasane_urn_matching_its_file() -> None:
     schema_dir = Path(__file__).resolve().parents[1] / "schemas"
     files = sorted(schema_dir.glob("*.schema.json"))
-    assert len(files) == 5
+    assert len(files) == 6
     for path in files:
         schema = json.loads(path.read_text("utf-8"))
         Draft202012Validator.check_schema(schema)

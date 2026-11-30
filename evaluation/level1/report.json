@@ -9,17 +9,17 @@
     "recall_at_3": "Mean fraction of expected relevant references in the first three returned references, over queries with expected relevant references."
   },
   "metrics": {
-    "caller_burden": 7,
+    "caller_burden": 9,
     "gate_violations": 0,
     "mrr": 1.0,
     "no_match_accuracy": 1.0,
-    "queries": 13,
+    "queries": 15,
     "recall_at_3": 1.0
   },
   "per_query": [
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://global/transactions/atomic-write",
         "vault://global/storage/database-write-lock"
@@ -54,7 +54,7 @@
     },
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://global/storage/derived-lexical-index"
       ],
@@ -87,7 +87,7 @@
     },
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://project/terreate/buffer-write-contract"
       ],
@@ -120,7 +120,7 @@
     },
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://global/execution/effect-time-validation"
       ],
@@ -153,7 +153,7 @@
     },
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://global/events/append-only-history",
         "vault://global/transactions/atomic-write"
@@ -188,7 +188,7 @@
     },
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://project/terreate/scope-shared"
       ],
@@ -317,7 +317,7 @@
     },
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://global/storage/database-write-lock",
         "vault://global/transactions/atomic-write"
@@ -352,7 +352,7 @@
     },
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://global/cache/invalidation",
         "vault://project/terreate/cache-invalidation"
@@ -523,7 +523,7 @@
     },
     {
       "caller_burden": false,
-      "candidate_count": 28,
+      "candidate_count": 30,
       "candidate_refs": [
         "vault://global/network/transport-layer-security"
       ],
@@ -553,8 +553,130 @@
       "top3_refs": [
         "vault://global/network/transport-layer-security"
       ]
+    },
+    {
+      "caller_burden": false,
+      "candidate_count": 30,
+      "candidate_refs": [
+        "vault://global/conditional/python-service"
+      ],
+      "expected_ineligible_refs": [],
+      "expected_no_match": false,
+      "expected_relevant_refs": [
+        "vault://global/conditional/python-service"
+      ],
+      "fallback": true,
+      "gate_violation": false,
+      "level": 0,
+      "lexical_candidate_count": 0,
+      "path": [
+        0
+      ],
+      "query_class": "conditional_context_match",
+      "query_id": "q17-conditional-match",
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "recovered_relevant_refs": [
+        "vault://global/conditional/python-service"
+      ],
+      "selected_count": 1,
+      "semantic_candidate_count": 0,
+      "status": "complete",
+      "terminal_reason": "sufficient",
+      "top3_refs": [
+        "vault://global/conditional/python-service"
+      ]
+    },
+    {
+      "caller_burden": true,
+      "candidate_count": 0,
+      "candidate_refs": [],
+      "expected_ineligible_refs": [
+        "vault://global/conditional/python-service"
+      ],
+      "expected_no_match": true,
+      "expected_relevant_refs": [],
+      "fallback": false,
+      "gate_violation": false,
+      "level": 1,
+      "lexical_candidate_count": 0,
+      "path": [
+        0,
+        1
+      ],
+      "query_class": "conditional_context_missing",
+      "query_id": "q18-conditional-missing-context",
+      "recall_at_3": null,
+      "reciprocal_rank": 0.0,
+      "recovered_relevant_refs": [],
+      "selected_count": 0,
+      "semantic_candidate_count": 0,
+      "status": "failed",
+      "terminal_reason": "insufficient_evidence",
+      "top3_refs": []
+    },
+    {
+      "caller_burden": true,
+      "candidate_count": 0,
+      "candidate_refs": [],
+      "expected_ineligible_refs": [
+        "vault://global/conditional/python-service"
+      ],
+      "expected_no_match": true,
+      "expected_relevant_refs": [],
+      "fallback": false,
+      "gate_violation": false,
+      "level": 1,
+      "lexical_candidate_count": 0,
+      "path": [
+        0,
+        1
+      ],
+      "query_class": "conditional_counter_condition",
+      "query_id": "q19-conditional-counter-suppressed",
+      "recall_at_3": null,
+      "reciprocal_rank": 0.0,
+      "recovered_relevant_refs": [],
+      "selected_count": 0,
+      "semantic_candidate_count": 0,
+      "status": "failed",
+      "terminal_reason": "insufficient_evidence",
+      "top3_refs": []
+    },
+    {
+      "caller_burden": false,
+      "candidate_count": 30,
+      "candidate_refs": [
+        "vault://global/conditional/web-framework"
+      ],
+      "expected_ineligible_refs": [],
+      "expected_no_match": false,
+      "expected_relevant_refs": [
+        "vault://global/conditional/web-framework"
+      ],
+      "fallback": true,
+      "gate_violation": false,
+      "level": 0,
+      "lexical_candidate_count": 0,
+      "path": [
+        0
+      ],
+      "query_class": "conditional_any_of",
+      "query_id": "q20-conditional-any-of",
+      "recall_at_3": 1.0,
+      "reciprocal_rank": 1.0,
+      "recovered_relevant_refs": [
+        "vault://global/conditional/web-framework"
+      ],
+      "selected_count": 1,
+      "semantic_candidate_count": 0,
+      "status": "complete",
+      "terminal_reason": "sufficient",
+      "top3_refs": [
+        "vault://global/conditional/web-framework"
+      ]
     }
   ],
-  "query_count": 16,
+  "query_count": 20,
   "schema_version": "level1-evaluation-v1"
 }

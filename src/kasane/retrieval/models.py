@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -31,6 +31,9 @@ class RetrievalRequest:
     task: RetrievalTask | None
     # Lowest trust tier to return: 0 candidate .. 3 canonical (see #40/#41).
     min_trust: int = 1
+    # Structured caller situation facts matched against applies_when /
+    # counterconditions (docs/conditions.md); never used for ranking.
+    context: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

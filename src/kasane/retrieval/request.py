@@ -32,6 +32,7 @@ def parse_retrieval_request(value: Mapping[str, Any]) -> RetrievalRequest:
             "tokenizer",
             "budget",
             "min_trust",
+            "context",
         },
     )
     if value["schema_version"] != "0.1":
@@ -89,6 +90,7 @@ def parse_retrieval_request(value: Mapping[str, Any]) -> RetrievalRequest:
         tokenizer_id=tokenizer_id,
         task=task,
         min_trust=TRUST_TIERS[min_trust],
+        context=_parse_context(value["context"]) if "context" in value else {},
     )
 
 
@@ -110,6 +112,35 @@ def _parse_task(value: Any) -> RetrievalTask:
     languages = _string_array(task.get("languages", []), "task.languages", 20, 64)
     topics = _string_array(task.get("topics", []), "task.topics", 50, 128)
     return RetrievalTask(summary, repository, languages, topics)
+
+
+_CONTEXT_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+
+
+def _parse_context(value: Any) -> dict[str, Any]:
+    context = _mapping(value, "context")
+    if len(context) > 32:
+        raise ValueError("context must have at most 32 keys")
+    result: dict[str, Any] = {}
+    for key, item in context.items():
+        if not isinstance(key, str) or not _CONTEXT_KEY.fullmatch(key):
+            raise ValueError("context key does not match the v0.1 grammar")
+        if isinstance(item, list):
+            scalars = [_context_scalar(i, f"context.{key}") for i in item]
+            if len(scalars) > 32 or len({(type(i), i) for i in scalars}) != len(
+                scalars
+            ):
+                raise ValueError(f"context.{key} must be a unique array of <= 32")
+            result[key] = scalars
+        else:
+            result[key] = _context_scalar(item, f"context.{key}")
+    return result
+
+
+def _context_scalar(value: Any, field: str) -> str | int | bool:
+    if isinstance(value, (bool, int)):
+        return value
+    return _bounded_string(value, field, 1, 256)
 
 
 def _mapping(value: Any, field: str) -> Mapping[str, Any]:

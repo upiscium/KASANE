@@ -180,7 +180,8 @@ def test_failures_archive_candidates(service: TrustService) -> None:
         {"title": ""},
         {"unexpected": True},
         {"knowledge_type": "howto"},
-        {"applies_when": {"language": "python"}},
+        {"applies_when": {"language": ["python"]}},
+        {"counterconditions": [{"all_of": []}]},
         {"body": "x" * 4001},
     ],
 )

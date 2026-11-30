@@ -61,6 +61,7 @@ def request(
     max_evidence_items: int = 10,
     tokenizer: str | None = None,
     topics: list[str] | None = None,
+    context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     value: dict[str, Any] = {
         "schema_version": "0.1",
@@ -78,6 +79,8 @@ def request(
         value["tokenizer"] = {"id": tokenizer}
     if topics is not None:
         value["task"] = {"topics": topics}
+    if context is not None:
+        value["context"] = context
     REQUEST_VALIDATOR.validate(value)
     return value
 
@@ -1076,10 +1079,20 @@ def test_undefined_conditions_fail_closed_without_semantic_interpretation(
             "vault://global/conditions/opaque",
             title="Opaque conditions",
             body="opaque-condition-marker",
-            applies_when={"natural_language": "maybe when appropriate"},
-            counterconditions=[{"unknown_operator": {"x": 1}}],
         ),
     )
+    # Write-time validation rejects malformed conditions, so corrupt the stored
+    # record directly to prove retrieval still fails closed on legacy data.
+    with sqlite3.connect(repository.database_path) as connection:
+        connection.execute(
+            "UPDATE knowledge_records SET applies_when_json = ?,"
+            " counterconditions_json = ?",
+            (
+                '{"natural_language":{"maybe":"when appropriate"}}',
+                '[{"unknown_operator":{"x":1}}]',
+            ),
+        )
+    record = repository.get_knowledge(record.knowledge_ref)
 
     result = service.retrieve(request("opaque-condition-marker"))
 
@@ -1250,3 +1263,145 @@ def test_t0_includes_candidate_with_a_reported_failure(
     )
     assert result.capsule is not None
     assert result.capsule["knowledge_refs"][0]["trust"] == {"tier": "T0"}
+
+
+def conditional_fixture(repository: VaultRepository) -> None:
+    store(
+        repository,
+        draft(
+            "vault://global/cond/python-only",
+            title="Python only",
+            body="condmarker python specific advice",
+            applies_when={"language": "python"},
+            counterconditions=[{"environment": {"in": ["prod", "staging"]}}],
+        ),
+    )
+    store(
+        repository,
+        draft(
+            "vault://global/cond/unconditional",
+            title="Unconditional",
+            body="condmarker general advice",
+        ),
+    )
+
+
+def test_conditional_record_requires_matching_context(
+    repository: VaultRepository, service: Level0RetrievalService
+) -> None:
+    conditional_fixture(repository)
+    python_ref = "vault://global/cond/python-only"
+
+    no_context = service.retrieve(request("condmarker"))
+    assert selected_uris(no_context.artifact) == ["vault://global/cond/unconditional"]
+    assert no_context.diagnostics.excluded_applicability_count == 1
+
+    wrong = service.retrieve(request("condmarker", context={"language": "go"}))
+    assert python_ref not in selected_uris(wrong.artifact)
+
+    unrelated = service.retrieve(request("condmarker", context={"framework": "x"}))
+    assert python_ref not in selected_uris(unrelated.artifact)
+
+    right = service.retrieve(request("condmarker", context={"language": "python"}))
+    assert python_ref in selected_uris(right.artifact)
+    assert right.diagnostics.excluded_applicability_count == 0
+
+    listed = service.retrieve(
+        request("condmarker", context={"language": ["go", "python"]})
+    )
+    assert python_ref in selected_uris(listed.artifact)
+
+
+def test_matching_counter_condition_suppresses_record(
+    repository: VaultRepository, service: Level0RetrievalService
+) -> None:
+    conditional_fixture(repository)
+    python_ref = "vault://global/cond/python-only"
+
+    suppressed = service.retrieve(
+        request("condmarker", context={"language": "python", "environment": "prod"})
+    )
+    assert python_ref not in selected_uris(suppressed.artifact)
+    assert suppressed.diagnostics.excluded_applicability_count == 1
+
+    other_env = service.retrieve(
+        request("condmarker", context={"language": "python", "environment": "dev"})
+    )
+    assert python_ref in selected_uris(other_env.artifact)
+
+
+def test_counterconditions_are_surfaced_as_pitfalls(
+    repository: VaultRepository, service: Level0RetrievalService
+) -> None:
+    conditional_fixture(repository)
+    request_value = request("condmarker", context={"language": "python"})
+
+    result = service.retrieve(request_value)
+
+    assert result.capsule is not None
+    assert_capsule(result.capsule, request_value)
+    assert [claim["statement"] for claim in result.capsule["pitfalls"]] == [
+        "Python only: does not apply when environment in [prod, staging]"
+    ]
+    assert result.capsule["constraints"] == []
+    claim = result.capsule["pitfalls"][0]
+    assert claim["knowledge_refs"] and claim["confidence"] == "high"
+    # Unconditional records add no claims.
+    plain = service.retrieve(request("condmarker"))
+    assert plain.capsule is not None and plain.capsule["pitfalls"] == []
+
+
+def test_constraint_knowledge_surfaces_counterconditions_as_constraints(
+    repository: VaultRepository, service: Level0RetrievalService
+) -> None:
+    value = draft(
+        "vault://global/cond/rule",
+        title="Rule",
+        body="rulemarker must hold",
+        counterconditions=[{"any_of": [{"mode": "dry-run"}, {"ci": True}]}],
+    )
+    store(repository, replace(value, knowledge_type="constraint"))
+    request_value = request("rulemarker")
+
+    result = service.retrieve(request_value)
+
+    assert result.capsule is not None
+    assert_capsule(result.capsule, request_value)
+    assert result.capsule["pitfalls"] == []
+    assert [c["statement"] for c in result.capsule["constraints"]] == [
+        "Rule: does not apply when (mode = dry-run or ci = true)"
+    ]
+
+
+def test_request_context_is_validated() -> None:
+    base = request("q")
+    for bad in (
+        {"bad key": "x"},
+        {"k": {"nested": 1}},
+        {"k": 1.5},
+        {"k": [["x"]]},
+        {"k": ""},
+    ):
+        assert not REQUEST_VALIDATOR.is_valid({**base, "context": bad})
+        with pytest.raises((ValueError, TypeError)):
+            parse_retrieval_request({**base, "context": bad})
+    ok = {**base, "context": {"language": "python", "ci": True, "n": [1, 2]}}
+    assert REQUEST_VALIDATOR.is_valid(ok)
+    assert parse_retrieval_request(ok).context == ok["context"]
+    assert parse_retrieval_request(base).context == {}
+
+
+def test_write_rejects_malformed_conditions(repository: VaultRepository) -> None:
+    from kasane.conditions import InvalidConditionError
+
+    with pytest.raises(InvalidConditionError):
+        repository.create_candidate(
+            draft(
+                "vault://global/cond/bad",
+                title="Bad",
+                body="x",
+                applies_when={"language": {"regex": ".*"}},
+            ),
+            actor="writer",
+        )
+    assert repository.list_knowledge() == []
