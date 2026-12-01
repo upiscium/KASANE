@@ -184,6 +184,28 @@ def test_invalid_default_scope_fails_at_startup(tmp_path: Path) -> None:
     assert raised.value.code == 2
 
 
+def test_context_passes_through_the_tool_schema_and_selects_conditional_knowledge(
+    service: Level0RetrievalService,
+) -> None:
+    schema = load_request_schema()
+    assert "context" in schema["properties"]
+    conditional = "vault://global/conditional/python-service"
+
+    def refs(context: dict[str, Any] | None) -> list[str]:
+        request = _request("q17-conditional-match")
+        request.pop("context", None)
+        if context is not None:
+            request["context"] = context
+        result = _call(service, TOOL_NAME, request)
+        assert not result.is_error
+        return [k["uri"] for k in result.structured_content["knowledge_refs"]]
+
+    assert refs(None) == []
+    assert refs({"language": "python", "environment": "dev"}) == [conditional]
+    assert refs({"language": "python", "environment": "prod"}) == []
+    assert refs({"language": "go"}) == []
+
+
 def test_unsent_counter_condition_is_logged_not_returned(
     service: Level0RetrievalService, caplog: pytest.LogCaptureFixture
 ) -> None:

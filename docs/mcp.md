@@ -240,3 +240,22 @@ Against the seeded dev Vault this returns a ~1.2 KB capsule whose
 
 Level 1/2 over MCP, HTTP transport, and authentication. Scope selectors narrow retrieval but never
 grant access, so do not expose this server to untrusted callers.
+
+## Verified with a real client: `context` and conditional knowledge (#57)
+
+Checked on 2026-12-01 against a Vault seeded by `kasane-mcp seed-fixture` (it contains the conditional record `vault://global/conditional/python-service`: `applies_when {language: python}`, counter-condition `environment in [prod, staging]`), with `min_trust: "T3"`:
+
+1. **MCP SDK client over a real stdio subprocess** (`mcp.client.stdio` spawning `kasane-mcp serve`): the one tool's input schema contains `context`.
+
+   | `context` sent | Result |
+   | --- | --- |
+   | none | `failed` (`insufficient_evidence`), no refs |
+   | `{language: python, environment: dev}` | `complete`, the conditional ref, plus a `pitfalls` claim `... does not apply when environment in [prod, staging]` |
+   | `{language: python, environment: prod}` | `failed`, no refs (counter-condition matched) |
+   | `{language: python}` | `complete`, the conditional ref and the same pitfall (the counter-condition's key was not sent) |
+
+2. **OpenCode 2.3.0** registered the server (`opencode mcp list` showed `connected`) and an agent (`qwen3.8-27b` on the maintainer's TSUMGI gateway) called `kasane_retrieve` once with and once without `context`: with `{language: python, environment: dev}` it returned status `complete` and the conditional ref; without `context` it returned `failed`/`insufficient_evidence` with no refs.
+
+Friction found: OpenCode caches the MCP server list per project, so after changing `opencode.json` run `opencode mcp list` again (it showed the previous command until restarted); `uv run` as the server command failed to spawn from OpenCode, so use the installed `kasane-mcp` executable path instead.
+
+Not verified: Claude Code as the client, `context` values given as arrays through a real agent, and write tools with a real agent.
