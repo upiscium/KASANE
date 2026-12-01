@@ -264,8 +264,9 @@ Against the seeded dev Vault this returns a ~1.2 KB capsule whose
 
 ## Not yet supported
 
-Level 1/2 over MCP, HTTP transport, and authentication. Scope selectors narrow retrieval but never
-grant access, so do not expose this server to untrusted callers.
+Level 1/2 over MCP and authentication (the Streamable HTTP transport has none; put it behind a
+gateway). Scope selectors narrow retrieval but never grant access, so do not expose this server to
+untrusted callers.
 
 ## Verified with a real client: `context` and conditional knowledge (#57)
 

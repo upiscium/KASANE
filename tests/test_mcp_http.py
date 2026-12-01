@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import socket
 import threading
@@ -158,10 +157,7 @@ def test_tools_carry_effect_annotations_and_are_byte_stable(
     second = anyio.run(listing)
     tools = json.loads(first)
 
-    assert (
-        hashlib.sha256(first.encode()).digest()
-        == hashlib.sha256(second.encode()).digest()
-    )
+    assert first == second  # byte-stable across two listings
     assert [t["name"] for t in tools] == [
         "kasane_retrieve",
         "kasane_propose",
@@ -231,3 +227,16 @@ def test_cli_serves_streamable_http(tmp_path: Path) -> None:
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+def test_invalid_port_environment_is_a_clean_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kasane.mcp_server.__main__ import main
+
+    monkeypatch.setenv("KASANE_MCP_PORT", "not-a-port")
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["serve", "--vault", "unused.db", "--transport", "streamable-http"])
+
+    assert "KASANE_MCP_PORT" in str(exit_info.value)

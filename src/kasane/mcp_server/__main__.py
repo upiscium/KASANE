@@ -33,6 +33,17 @@ DEFAULT_FIXTURE = (
 )
 
 
+def _env_port() -> int:
+    raw = os.environ.get(PORT_ENV, "8000")
+    try:
+        port = int(raw)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise SystemExit(f"kasane-mcp: {PORT_ENV} must be an integer in 1..65535")
+    return port
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kasane-mcp", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -51,9 +62,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=os.environ.get(HOST_ENV, "127.0.0.1"),
         help="HTTP bind address (default 127.0.0.1; use 0.0.0.0 only in a container)",
     )
-    serve.add_argument(
-        "--port", type=int, default=int(os.environ.get(PORT_ENV, "8000"))
-    )
+    serve.add_argument("--port", type=int, default=_env_port())
     serve.add_argument(
         "--allowed-host",
         action="append",
