@@ -1,7 +1,6 @@
 ---
 description: Read-only repository exploration and reference tracing
 mode: subagent
-model: openai/gpt-5.6-luna
 permission:
   edit: deny
   task: deny

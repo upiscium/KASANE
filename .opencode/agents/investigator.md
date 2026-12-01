@@ -1,7 +1,6 @@
 ---
 description: Read-only root-cause investigator for reproducible failures
 mode: subagent
-model: openai/gpt-5.6-terra
 permission:
   edit: deny
   task: deny
