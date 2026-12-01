@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 import uuid
 from collections.abc import Sequence
@@ -25,6 +26,7 @@ MODEL_ENV = "KASANE_MODEL"
 SESSION_ENV = "KASANE_SESSION"
 SCOPES_ENV = "KASANE_WRITE_SCOPES"
 DEFAULT_SCOPES_ENV = "KASANE_DEFAULT_SCOPES"
+IDENTITY_HEADER_ENV = "KASANE_TRUSTED_IDENTITY_HEADER"
 TRANSPORT_ENV = "KASANE_MCP_TRANSPORT"
 HOST_ENV = "KASANE_MCP_HOST"
 PORT_ENV = "KASANE_MCP_PORT"
@@ -84,6 +86,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="expose propose/corroborate/verify/report_outcome (off by default)",
     )
+    serve.add_argument(
+        "--trusted-identity-header",
+        default=os.environ.get(IDENTITY_HEADER_ENV),
+        metavar="NAME",
+        help="take the writer actor from this request header (e.g. X-Ritsu-Client) "
+        "that a trusted gateway sets; HTTP only, needs --allow-write and --model, "
+        "replaces --actor/--session. Only for a port reachable solely from the gateway",
+    )
     serve.add_argument("--actor", default=os.environ.get(ACTOR_ENV))
     serve.add_argument("--model", default=os.environ.get(MODEL_ENV))
     serve.add_argument(
@@ -115,6 +125,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"seeded {args.vault} with {count} canonical records", file=sys.stderr)
         return 0
 
+    if args.trusted_identity_header and not args.allow_write:
+        parser.exit(
+            2,
+            "kasane-mcp: --trusted-identity-header only matters with --allow-write\n",
+        )
     vault = _require_vault(parser, args.vault)
     repository = VaultRepository(vault)
     # One policy config for retrieval labels and intake, so T2 means the
@@ -175,12 +190,50 @@ def _default_scope(
     return values
 
 
+def _gateway_write_access(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    repository: VaultRepository,
+    policy: TrustPolicyConfig,
+) -> WriteAccess:
+    header = args.trusted_identity_header
+    if args.transport != "streamable-http":
+        parser.exit(
+            2, "kasane-mcp: --trusted-identity-header needs the HTTP transport\n"
+        )
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", header):
+        parser.exit(2, "kasane-mcp: invalid --trusted-identity-header name\n")
+    if not args.model:
+        parser.exit(
+            2, f"kasane-mcp: --trusted-identity-header needs --model/{MODEL_ENV}\n"
+        )
+    if args.actor or args.session:
+        parser.exit(
+            2,
+            "kasane-mcp: --actor/--session conflict with --trusted-identity-header: "
+            "the actor comes from the gateway header\n",
+        )
+    scopes = args.write_scopes
+    env_scopes = os.environ.get(SCOPES_ENV)
+    if scopes is None and env_scopes is not None:
+        scopes = [scope.strip() for scope in env_scopes.split(",") if scope.strip()]
+        if not scopes:
+            parser.exit(2, f"kasane-mcp: {SCOPES_ENV} is set but empty\n")
+    return WriteAccess(
+        TrustService(repository, policy, write_scopes=scopes),
+        identity_header=header,
+        model=args.model,
+    )
+
+
 def _write_access(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
     repository: VaultRepository,
     policy: TrustPolicyConfig,
 ) -> WriteAccess:
+    if args.trusted_identity_header:
+        return _gateway_write_access(parser, args, repository, policy)
     if not args.actor or not args.model:
         parser.exit(
             2,

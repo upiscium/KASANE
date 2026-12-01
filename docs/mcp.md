@@ -42,6 +42,23 @@ uv run kasane-mcp serve --vault <vault.db> --transport streamable-http \
 - Flags and environment: `--host`/`KASANE_MCP_HOST`, `--port`/`KASANE_MCP_PORT`, `--transport`/`KASANE_MCP_TRANSPORT`.
 - Request bodies are never logged.
 
+### Writer identity behind a gateway (`--trusted-identity-header`)
+
+A gateway such as RITSU shares one upstream connection among all its clients, so a fixed `--actor` would make every client the same writer. With
+
+```sh
+uv run kasane-mcp serve --vault <vault.db> --transport streamable-http \
+  --allow-write --model <model-id> --trusted-identity-header X-Ritsu-Client
+```
+
+the writer **actor** of each write call is the value of that request header, which the gateway sets from the client it authenticated; the session is derived as `gw:<actor>` and the model stays configuration (`require_distinct_models` therefore cannot tell gateway clients apart). Rules:
+
+- Identity comes only from the header. Tool arguments can never set or override it (the input schemas reject extra fields), and a header is ignored unless this option is on.
+- A write without the header, or with an invalid value (not `[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}`, or a reserved actor such as `policy`/`operator`), is refused as a tool error and writes nothing. Retrieval needs no header.
+- HTTP only: the option is rejected with stdio. It needs `--allow-write` and `--model`, and conflicts with `--actor`/`--session`. `--write-scope` still applies.
+- **Trust condition:** KASANE believes the header, so the port must be reachable only from the gateway (loopback or an internal network), and the gateway must set the header itself and never forward a client-supplied one (RITSU builds upstream headers from scratch; RITSU Issue #50).
+- Self-verification and independence still work per actor: a client cannot verify its own proposal, and two clients count as two independent participants.
+
 ### Tool annotations (effect classes)
 
 Every tool declares MCP annotations so a gateway can classify it without trusting prose. `tools/list` is deterministic (fixed tool order, schemas from `schemas/`), so a catalog hash changes only when the API changes.

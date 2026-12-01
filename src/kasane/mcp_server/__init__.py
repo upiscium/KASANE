@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -134,12 +135,46 @@ class RetrievalBackend(Protocol):
     def retrieve(self, request_value: Mapping[str, Any]) -> Any: ...
 
 
+_IDENTITY_VALUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$")
+
+
 @dataclass(frozen=True)
 class WriteAccess:
-    """Enables the intake tools for one configured agent identity."""
+    """Enables the intake tools.
+
+    Default: one configured agent identity (``agent``), never taken from the
+    request.  Gateway mode (``identity_header`` and ``model``): the actor is the
+    value of a request header that a trusted gateway sets after authenticating
+    the client (see docs/ritsu.md).  Tool arguments never set identity in either
+    mode.
+    """
 
     service: TrustService
-    agent: AgentContext
+    agent: AgentContext | None = None
+    identity_header: str | None = None
+    model: str | None = None
+
+    def __post_init__(self) -> None:
+        gateway = self.identity_header is not None
+        if (self.agent is None) == (not gateway):
+            raise ValueError(
+                "WriteAccess needs either a fixed agent or an identity header"
+            )
+        if gateway and (not self.identity_header or not self.model):
+            raise ValueError("gateway identity needs a header name and a model")
+
+    def resolve(self, headers: Mapping[str, str] | None) -> AgentContext:
+        """The identity for one call; ``ValueError`` when it cannot be trusted."""
+
+        if self.agent is not None:
+            return self.agent
+        assert self.identity_header is not None and self.model is not None
+        value = (headers or {}).get(self.identity_header)
+        if value is None:
+            raise ValueError(f"missing {self.identity_header} header")
+        if not _IDENTITY_VALUE.fullmatch(value):
+            raise ValueError(f"invalid {self.identity_header} header value")
+        return AgentContext(actor=value, session=f"gw:{value}", model=self.model)
 
 
 def load_request_schema(schema_dir: Path | None = None) -> dict[str, Any]:
@@ -202,14 +237,17 @@ def build_server(
     handlers: dict[str, Callable[[dict[str, Any]], types.CallToolResult]] = {
         TOOL_NAME: lambda args: _retrieve(backend, args, default_scope)
     }
+    write_handlers: dict[
+        str, Callable[[dict[str, Any], AgentContext], types.CallToolResult]
+    ] = {}
     if write is not None:
-        handlers[PROPOSE_TOOL] = lambda args: _propose(write, args)
+        write_handlers[PROPOSE_TOOL] = lambda args, agent: _propose(write, args, agent)
         for name, kind in (
             (CORROBORATE_TOOL, "corroboration"),
             (VERIFY_TOOL, "verification"),
             (OUTCOME_TOOL, "outcome"),
         ):
-            handlers[name] = _signal_handler(write, kind, schemas[name])
+            write_handlers[name] = _signal_handler(write, kind, schemas[name])
 
     async def list_tools(
         ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None
@@ -219,10 +257,19 @@ def build_server(
     async def call_tool(
         ctx: ServerRequestContext[Any], params: types.CallToolRequestParams
     ) -> types.CallToolResult:
+        arguments = dict(params.arguments or {})
+        write_handler = write_handlers.get(params.name)
+        if write_handler is not None:
+            assert write is not None
+            try:
+                agent = write.resolve(_request_headers(ctx))
+            except ValueError as exc:
+                return _tool_error(f"write refused: {exc}")
+            return write_handler(arguments, agent)
         handler = handlers.get(params.name)
         if handler is None:
             return _tool_error(f"unknown tool: {params.name}")
-        return handler(dict(params.arguments or {}))
+        return handler(arguments)
 
     return Server(
         "kasane",
@@ -261,9 +308,11 @@ def _retrieve(
     return _structured(artifact, is_error=result.error is not None)
 
 
-def _propose(write: WriteAccess, args: dict[str, Any]) -> types.CallToolResult:
+def _propose(
+    write: WriteAccess, args: dict[str, Any], agent: AgentContext
+) -> types.CallToolResult:
     try:
-        result = write.service.propose(args, write.agent)
+        result = write.service.propose(args, agent)
     except sqlite3.Error as exc:
         return _tool_error(f"vault unavailable, retry later: {exc}")
     except DuplicateKnowledgeError as exc:
@@ -293,18 +342,18 @@ def _propose(write: WriteAccess, args: dict[str, Any]) -> types.CallToolResult:
 
 def _signal_handler(
     write: WriteAccess, kind: str, schema: dict[str, Any]
-) -> Callable[[dict[str, Any]], types.CallToolResult]:
+) -> Callable[[dict[str, Any], AgentContext], types.CallToolResult]:
     # The SDK does not enforce input schemas over stdio, so validate here:
     # otherwise a caller could pass `kind` and turn one tool into another.
     validator = Draft202012Validator(schema)
 
-    def handle(args: dict[str, Any]) -> types.CallToolResult:
+    def handle(args: dict[str, Any], agent: AgentContext) -> types.CallToolResult:
         errors = sorted(validator.iter_errors(args), key=lambda e: list(e.path))
         if errors:
             return _tool_error(f"{kind} refused: {errors[0].message}")
         signal = {**args, "schema_version": "0.1", "kind": kind}
         try:
-            result = write.service.signal(signal, write.agent)
+            result = write.service.signal(signal, agent)
         except sqlite3.Error as exc:
             return _tool_error(f"vault unavailable, retry later: {exc}")
         except (ContractViolationError, TrustRejectedError) as exc:
@@ -312,6 +361,14 @@ def _signal_handler(
         return _structured(result.summary())
 
     return handle
+
+
+def _request_headers(ctx: ServerRequestContext[Any]) -> Mapping[str, str] | None:
+    """Headers of the HTTP request carrying this call (``None`` on stdio)."""
+
+    request = getattr(ctx, "request", None)
+    headers = getattr(request, "headers", None)
+    return headers if isinstance(headers, Mapping) else None
 
 
 def _tool_schema(name: str, schema_dir: Path | None) -> dict[str, Any]:
