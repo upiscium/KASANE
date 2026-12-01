@@ -1,7 +1,6 @@
 ---
 description: External primary-source research specialist
 mode: subagent
-model: openai/gpt-5.6-luna
 permission:
   edit: deny
   task: deny

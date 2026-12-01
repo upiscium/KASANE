@@ -1,7 +1,6 @@
 ---
 description: Repository-wide Main Orchestrator for Task scheduling and integration
 mode: primary
-model: openai/gpt-5.6-sol
 permission:
   edit: deny
   task:
@@ -23,6 +22,8 @@ permission:
     "just agent::contract-check *": allow
     "just agent::contract-resume-check *": allow
     "just automation::maintenance-check *": allow
+    "just automation::maintenance-contract-refresh-inspect *": allow
+    "just automation::maintenance-contract-refresh *": allow
     "just automation::maintenance-review-record *": allow
     "just automation::maintenance-pr-create *": deny
     "just automation::maintenance-finalize *": allow

@@ -41,3 +41,13 @@ The retrieval request may carry a flat `context` of facts (see [`retrieval-contr
 ## Validation
 
 `applies_when` / `counterconditions` are validated when a record is written (Vault create/update and agent proposals); a malformed condition is rejected (`InvalidConditionError`, or a contract violation for proposals). Records already stored with malformed conditions are excluded from retrieval.
+
+## Diagnostic: counter-conditions on keys the caller did not send
+
+Retrieval diagnostics (internal, never in the capsule) report `unsent_counter_condition_count` (counter-conditions of the selected records that name at least one context key absent from the request) and `unsent_counter_record_count` (selected records with at least one). `kasane-mcp` logs both (as `unsent_counter_condition_count=` and `unsent_counter_record_count=`) on the `kasane.mcp` logger per retrieval. They measure how often a counter-condition could not match for lack of context, to decide later whether to switch to an exclusion policy.
+
+## Auditing and repairing stored records
+
+`kasane-admin conditions-audit` lists every stored record whose `applies_when` / `counterconditions` violate the grammar (read-only; exit status 1 when any is found, `--json` for machine-readable output). Such records are excluded from retrieval.
+
+An update to a candidate record validates conditions only when it **changes** them, so a malformed record can still have its body or tags edited. To repair it, update the record with valid conditions; supplying a malformed new condition is rejected. Lifecycle transitions are not affected.

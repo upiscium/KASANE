@@ -9,6 +9,7 @@ Agent identity (actor, session, model) comes from server configuration.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -26,6 +27,8 @@ from kasane.trust import (
     TrustRejectedError,
     TrustService,
 )
+
+LOGGER = logging.getLogger("kasane.mcp")
 
 TOOL_NAME = "kasane_retrieve"
 PROPOSE_TOOL = "kasane_propose"
@@ -200,6 +203,15 @@ def _retrieve(
         # Malformed requests have no v0.1 wire error; report at tool level.
         return _tool_error(f"invalid retrieval request: {exc}")
     artifact: dict[str, Any] = result.artifact
+    diagnostics = result.diagnostics
+    # Internal only: never part of the capsule (see Issue #56).
+    LOGGER.info(
+        "retrieve selected=%d unsent_counter_condition_count=%d "
+        "unsent_counter_record_count=%d",
+        diagnostics.selected_count,
+        diagnostics.unsent_counter_condition_count,
+        diagnostics.unsent_counter_record_count,
+    )
     return _structured(artifact, is_error=result.error is not None)
 
 
