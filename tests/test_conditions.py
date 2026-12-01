@@ -112,3 +112,26 @@ def test_describe_is_deterministic() -> None:
     assert describe({"a": "x", "b": {"in": [1, True]}}) == "a = x and b in [1, true]"
     nested = {"any_of": [{"a": "x"}, {"all_of": [{"b": 1}, {"c": False}]}]}
     assert describe(nested) == "(a = x or (b = 1 and c = false))"
+
+
+def test_condition_keys_and_unsent_counter_conditions() -> None:
+    from kasane.conditions import condition_keys, unsent_counter_conditions
+
+    nested = {"any_of": [{"a": "x"}, {"all_of": [{"b": 1}, {"c": True}]}]}
+    assert condition_keys(nested) == {"a", "b", "c"}
+    counters = [{"environment": "prod"}, nested, {"language": "go"}]
+
+    assert unsent_counter_conditions(counters, None) == 3
+    assert unsent_counter_conditions(counters, {"environment": "dev"}) == 2
+    # Keys all sent (value irrelevant): not counted.
+    assert (
+        unsent_counter_conditions(
+            counters,
+            {"environment": "dev", "a": 1, "b": 1, "c": 1, "language": "py"},
+        )
+        == 0
+    )
+    # A single missing key inside a nested condition is enough.
+    assert unsent_counter_conditions([nested], {"a": 1, "b": 1}) == 1
+    assert unsent_counter_conditions([], {}) == 0
+    assert unsent_counter_conditions(None, {}) == 0

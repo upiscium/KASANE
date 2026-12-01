@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from kasane.conditions import describe
+from kasane.conditions import describe, unsent_counter_conditions
 from kasane.trust.policy import TrustPolicyConfig
 from kasane.trust.policy import evaluate as evaluate_trust
 from kasane.vault.models import KnowledgeRecord, KnowledgeStatus
@@ -126,7 +126,29 @@ class Level0RetrievalService:
             watermark=sync.watermark,
             serialized_bytes=measurement.serialized_bytes,
             started=started,
+            unsent_counter=self._unsent_counter_stats(capsule, records, request),
         )
+
+    @staticmethod
+    def _unsent_counter_stats(
+        capsule: dict[str, Any] | None,
+        records: list[KnowledgeRecord],
+        request: RetrievalRequest,
+    ) -> tuple[int, int]:
+        """(counter-conditions, records) on a key the caller did not send."""
+
+        if not capsule:
+            return (0, 0)
+        by_ref = {record.knowledge_ref: record for record in records}
+        conditions = affected = 0
+        for entry in capsule.get("knowledge_refs", []):
+            record = by_ref.get(entry["uri"])
+            if record is None:
+                continue
+            count = unsent_counter_conditions(record.counterconditions, request.context)
+            conditions += count
+            affected += 1 if count else 0
+        return (conditions, affected)
 
     def trust_label(self, record: KnowledgeRecord) -> dict[str, Any]:
         """Trust label for a live record, derived from the event log (#40)."""
@@ -460,6 +482,7 @@ class Level0RetrievalService:
         semantic_records_seen: int = 0,
         semantic_records_truncated: int = 0,
         semantic_record_cap: int | None = None,
+        unsent_counter: tuple[int, int] = (0, 0),
     ) -> RetrievalResult:
         finished = self._monotonic()
         diagnostics = RetrievalDiagnostics(
@@ -484,6 +507,8 @@ class Level0RetrievalService:
             semantic_records_seen=semantic_records_seen,
             semantic_records_truncated=semantic_records_truncated,
             semantic_record_cap=semantic_record_cap,
+            unsent_counter_condition_count=unsent_counter[0],
+            unsent_counter_record_count=unsent_counter[1],
         )
         return RetrievalResult(capsule, error, diagnostics)
 
@@ -743,6 +768,9 @@ class Level1RetrievalService:
                     semantic_result, "records_truncated", 0
                 ),
                 semantic_record_cap=getattr(semantic_result, "record_cap", None),
+                unsent_counter=self.level0._unsent_counter_stats(
+                    capsule, records, request
+                ),
             )
         except sqlite3.DatabaseError:
             reason = "level1_index_failure"

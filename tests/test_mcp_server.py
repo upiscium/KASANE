@@ -182,3 +182,17 @@ def test_invalid_default_scope_fails_at_startup(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as raised:
         cli_main(["serve", "--vault", str(vault), "--default-scope", "bogus/../x"])
     assert raised.value.code == 2
+
+
+def test_unsent_counter_condition_is_logged_not_returned(
+    service: Level0RetrievalService, caplog: pytest.LogCaptureFixture
+) -> None:
+    request = _request("q17-conditional-match")
+    request["context"] = {"language": "python"}  # 'environment' not sent
+
+    with caplog.at_level("INFO", logger="kasane.mcp"):
+        result = _call(service, TOOL_NAME, request)
+
+    assert not result.is_error
+    assert "unsent_counter_conditions=1 unsent_counter_records=1" in caplog.text
+    assert "unsent" not in json.dumps(result.structured_content)

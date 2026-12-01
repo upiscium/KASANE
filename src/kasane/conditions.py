@@ -131,6 +131,35 @@ def _same(left: Any, right: Any) -> bool:
     return type(left) is type(right) and bool(left == right)
 
 
+def condition_keys(condition: Mapping[str, Any]) -> frozenset[str]:
+    """Every context key a (valid) condition refers to, through all_of/any_of."""
+
+    for combinator in ("all_of", "any_of"):
+        if combinator in condition:
+            keys: frozenset[str] = frozenset()
+            for child in condition[combinator]:
+                keys |= condition_keys(child)
+            return keys
+    return frozenset(condition)
+
+
+def unsent_counter_conditions(counterconditions: Any, context: Context | None) -> int:
+    """How many counter-conditions refer to a key the caller did not send.
+
+    Such a counter-condition cannot match, so the record is served (#42);
+    this count measures how often that happens.  Malformed values count 0.
+    """
+
+    if not isinstance(counterconditions, list):
+        return 0
+    sent = set(context or {})
+    return sum(
+        1
+        for item in counterconditions
+        if isinstance(item, Mapping) and condition_keys(item) - sent
+    )
+
+
 def describe(condition: Mapping[str, Any]) -> str:
     """A deterministic, human-readable rendering of one condition."""
 

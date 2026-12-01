@@ -1412,3 +1412,22 @@ def test_context_integral_float_is_normalized_to_integer() -> None:
     assert REQUEST_VALIDATOR.is_valid(value)
     context = parse_retrieval_request(value).context
     assert context == {"count": 1} and type(context["count"]) is int
+
+
+def test_unsent_counter_condition_diagnostic(
+    repository: VaultRepository, service: Level0RetrievalService
+) -> None:
+    conditional_fixture(repository)
+
+    missing = service.retrieve(request("condmarker", context={"language": "python"}))
+    assert missing.diagnostics.unsent_counter_condition_count == 1
+    assert missing.diagnostics.unsent_counter_record_count == 1
+
+    sent = service.retrieve(
+        request("condmarker", context={"language": "python", "environment": "dev"})
+    )
+    assert sent.diagnostics.unsent_counter_condition_count == 0
+    assert sent.diagnostics.unsent_counter_record_count == 0
+
+    # Capsule content never carries the diagnostic.
+    assert "unsent" not in json.dumps(missing.artifact)
