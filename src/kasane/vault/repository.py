@@ -206,6 +206,12 @@ class VaultRepository:
             ).fetchall()
         return [self._record_from_row(row) for row in rows]
 
+    def ping(self) -> None:
+        """Raise ``sqlite3.Error`` unless the Vault opens and is readable."""
+
+        with self._connection() as connection:
+            connection.execute("SELECT 1 FROM knowledge_records LIMIT 1").fetchall()
+
     def condition_rows(self) -> list[tuple[str, str, str, str]]:
         """Raw ``(ref, status, applies_when_json, counterconditions_json)`` rows.
 

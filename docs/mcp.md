@@ -28,6 +28,32 @@ project/kasane` (or `KASANE_DEFAULT_SCOPES=global,project/kasane`) sets the scop
 used when a request omits it; an explicit request scope always wins. Invalid
 values fail at startup.
 
+## Streamable HTTP (behind a gateway such as RITSU)
+
+```sh
+uv run kasane-mcp serve --vault <vault.db> --transport streamable-http \
+  --host 127.0.0.1 --port 8000
+```
+
+`--transport streamable-http` (or `KASANE_MCP_TRANSPORT`) serves **stateless** Streamable HTTP with JSON responses at `/mcp`, so a gateway can sit in front without session affinity. `GET /health` returns `200 ok` when the Vault opens and the derived index file is usable, and `503` with a short reason (`vault unavailable` / `index unavailable`) otherwise. stdio remains the default.
+
+- The server does **no authentication**: put it behind a gateway that authenticates clients. It binds to `127.0.0.1` by default; use `--host 0.0.0.0` only inside a container whose published port is limited to loopback or an internal network.
+- `--allowed-host` (repeatable, e.g. `127.0.0.1:18000`) turns on DNS-rebinding protection for the listed `Host` values.
+- Flags and environment: `--host`/`KASANE_MCP_HOST`, `--port`/`KASANE_MCP_PORT`, `--transport`/`KASANE_MCP_TRANSPORT`.
+- Request bodies are never logged.
+
+### Tool annotations (effect classes)
+
+Every tool declares MCP annotations so a gateway can classify it without trusting prose. `tools/list` is deterministic (fixed tool order, schemas from `schemas/`), so a catalog hash changes only when the API changes.
+
+| Tool | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+| --- | --- | --- | --- | --- |
+| `kasane_retrieve` | true | false | true | false |
+| `kasane_propose` | false | false | false | false |
+| `kasane_corroborate` | false | false | false | false |
+| `kasane_verify` | false | false | false | false |
+| `kasane_report_outcome` | false | false | false | false |
+
 ## Writing knowledge (`--allow-write`)
 
 With `--allow-write`, four intake tools are added (trust rules: `docs/trust.md`):

@@ -53,6 +53,47 @@ TOOL_DESCRIPTION = (
     "fact you omit never matches. The result is the capsule JSON itself, "
     "or a budget_too_small_for_capsule protocol error."
 )
+# Declared effect classes (MCP tool annotations).  RITSU and other gateways
+# import these as hints for allow/deny rules and treat undeclared tools as
+# writes, so every tool states its effect explicitly.
+TOOL_ANNOTATIONS: dict[str, types.ToolAnnotations] = {
+    TOOL_NAME: types.ToolAnnotations(
+        title="Retrieve a Context Capsule",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+    PROPOSE_TOOL: types.ToolAnnotations(
+        title="Propose knowledge",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+    CORROBORATE_TOOL: types.ToolAnnotations(
+        title="Corroborate knowledge",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+    VERIFY_TOOL: types.ToolAnnotations(
+        title="Verify a candidate",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+    OUTCOME_TOOL: types.ToolAnnotations(
+        title="Report an outcome",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+}
+
 WRITE_DESCRIPTIONS = {
     PROPOSE_TOOL: (
         "Record reusable procedural knowledge you established in this session "
@@ -150,7 +191,12 @@ def build_server(
         schemas.update(write_tool_schemas(schema_dir))
         descriptions.update(WRITE_DESCRIPTIONS)
     tools = [
-        types.Tool(name=name, description=descriptions[name], input_schema=schema)
+        types.Tool(
+            name=name,
+            description=descriptions[name],
+            input_schema=schema,
+            annotations=TOOL_ANNOTATIONS[name],
+        )
         for name, schema in schemas.items()
     ]
     handlers: dict[str, Callable[[dict[str, Any]], types.CallToolResult]] = {
