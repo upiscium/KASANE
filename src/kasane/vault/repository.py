@@ -206,6 +206,21 @@ class VaultRepository:
             ).fetchall()
         return [self._record_from_row(row) for row in rows]
 
+    def condition_rows(self) -> list[tuple[str, str, str, str]]:
+        """Raw ``(ref, status, applies_when_json, counterconditions_json)`` rows.
+
+        Unparsed on purpose: the conditions audit must work on records whose
+        stored JSON is itself broken.
+        """
+
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT knowledge_ref, status, applies_when_json,"
+                " counterconditions_json FROM knowledge_records"
+                " ORDER BY knowledge_ref"
+            ).fetchall()
+        return [(r[0], r[1], r[2], r[3]) for r in rows]
+
     def update_candidate(
         self,
         draft: KnowledgeDraft,
@@ -215,7 +230,10 @@ class VaultRepository:
         event_metadata: JsonValue = None,
     ) -> KnowledgeRecord:
         parse_knowledge_ref(draft.knowledge_ref)
-        values = self._draft_values(draft)
+        # Conditions are validated below, and only when this update changes
+        # them, so a record stored with malformed conditions (see
+        # `kasane-admin conditions-audit`) can still be updated otherwise.
+        values = self._draft_values(draft, check_conditions=False)
         timestamp = self._clock()
         with self._transaction() as connection:
             current = self._require_current(
@@ -225,6 +243,19 @@ class VaultRepository:
                 raise InvalidLifecycleTransitionError(
                     "only candidate knowledge may be updated"
                 )
+            stored = connection.execute(
+                "SELECT applies_when_json, counterconditions_json"
+                " FROM knowledge_records WHERE knowledge_ref = ?",
+                (draft.knowledge_ref,),
+            ).fetchone()
+            # Compare canonical JSON text, not Python objects: 1, 1.0 and true
+            # are different conditions but compare equal in Python, and an
+            # unparseable stored value is simply "changed".
+            if (
+                stored["applies_when_json"] != values[6]
+                or stored["counterconditions_json"] != values[7]
+            ):
+                validate_conditions(draft.applies_when, draft.counterconditions)
             new_revision = expected_revision + 1
             cursor = connection.execute(
                 """
@@ -778,14 +809,17 @@ class VaultRepository:
         )
         return int(cursor.lastrowid or 0)
 
-    def _draft_values(self, draft: KnowledgeDraft) -> tuple[Any, ...]:
+    def _draft_values(
+        self, draft: KnowledgeDraft, *, check_conditions: bool = True
+    ) -> tuple[Any, ...]:
         if not draft.knowledge_type.strip() or not draft.title.strip():
             raise ValueError("knowledge_type and title must be non-empty")
         if any(not isinstance(tag, str) or not tag for tag in draft.tags):
             raise ValueError("tags must contain non-empty strings")
         if len(set(draft.tags)) != len(draft.tags):
             raise ValueError("tags must be unique")
-        validate_conditions(draft.applies_when, draft.counterconditions)
+        if check_conditions:
+            validate_conditions(draft.applies_when, draft.counterconditions)
         return (
             draft.knowledge_type,
             draft.title,
