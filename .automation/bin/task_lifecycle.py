@@ -2,26 +2,39 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
 import os
 import re
+import shlex
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_private_state as private_state
 
+OID_RE = private_state.OID_RE
 TASK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 WORK_UNIT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_UNSAFE_NETWORK_GIT_CONFIG = re.compile(
+    r"(?:include(?:if)?\..*|url\..*|http\..*|credential\..*|protocol\..*|"
+    r"core\.(?:gitproxy|sshcommand)|"
+    r"remote\.origin\.(?:proxy|proxyauthmethod|receivepack|uploadpack|vcs))",
+    re.IGNORECASE,
+)
+_GITHUB_CLI_EXECUTABLE: Path | None = None
 WORK_UNIT_ROLES = {"general", "explore", "verifier", "reviewer", "investigator", "security-reviewer", "scout"}
 WORK_UNIT_STATES = {"in-flight", "failed", "completed", "blocked", "needs-approval", "needs-decision"}
 WORK_UNIT_TRANSITIONS = {
@@ -122,7 +135,174 @@ def git(*args: str, cwd: Path, check: bool = True) -> str:
 
 
 def gh(*args: str, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return run(["gh", *args], cwd=cwd, check=check, remove_env=("GH_REPO",))
+    return run(
+        ["gh", *args],
+        cwd=cwd,
+        check=check,
+        remove_env=("GH_REPO", "GH_HOST", "GH_ENTERPRISE_TOKEN"),
+    )
+
+
+def _github_cli_executable() -> Path | None:
+    if _GITHUB_CLI_EXECUTABLE is not None:
+        return _GITHUB_CLI_EXECUTABLE
+    candidate = shutil.which("gh")
+    if not candidate:
+        return None
+    try:
+        executable = Path(candidate).resolve(strict=True)
+        metadata = executable.stat()
+    except OSError:
+        return None
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        return None
+    return executable
+
+
+def _origin_fetch_url(root: Path) -> str:
+    result = run(
+        ["git", "config", "--local", "--no-includes", "--get-all", "remote.origin.url"],
+        cwd=root,
+        check=False,
+    )
+    if result.returncode not in {0, 1}:
+        detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+        raise LifecycleError(f"cannot inspect origin URL safely: {detail}")
+    values = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    if len(values) != 1:
+        raise LifecycleError("origin must have exactly one directly configured fetch URL")
+    return values[0]
+
+
+def _is_standard_github_https_origin(remote: str) -> bool:
+    parsed = urlparse(remote.removesuffix(".git"))
+    return (
+        parsed.scheme == "https"
+        and parsed.netloc.casefold() == "github.com"
+        and parsed.username is None
+        and parsed.password is None
+        and bool(parsed.path.strip("/"))
+    )
+
+
+def _validate_network_git_configuration(root: Path) -> None:
+    def reject_unsafe(
+        scope: str,
+        label: str,
+        additionally_unsafe: tuple[str, ...] = (),
+    ) -> None:
+        result = run(
+            ["git", "config", scope, "--no-includes", "--null", "--name-only", "--list"],
+            cwd=root,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+            raise LifecycleError(f"cannot validate {label} Git network configuration: {detail}")
+        unsafe = sorted(
+            name
+            for name in result.stdout.split("\0")
+            if name
+            and (
+                _UNSAFE_NETWORK_GIT_CONFIG.fullmatch(name)
+                or name.casefold() in additionally_unsafe
+            )
+        )
+        if unsafe:
+            raise LifecycleError(
+                f"repository has unsafe {label} Git network configuration: "
+                + ", ".join(unsafe)
+            )
+
+    reject_unsafe("--local", "local")
+    enabled = run(
+        [
+            "git",
+            "config",
+            "--local",
+            "--no-includes",
+            "--bool",
+            "--get",
+            "extensions.worktreeConfig",
+        ],
+        cwd=root,
+        check=False,
+    )
+    if enabled.returncode not in {0, 1}:
+        raise LifecycleError("cannot validate worktree Git network configuration")
+    if enabled.returncode == 0:
+        if enabled.stdout.strip() not in {"true", "false"}:
+            raise LifecycleError("extensions.worktreeConfig is not a valid boolean")
+        if enabled.stdout.strip() == "true":
+            reject_unsafe(
+                "--worktree",
+                "worktree-local",
+                additionally_unsafe=("remote.origin.url",),
+            )
+
+
+def _network_git_command(root: Path, args: list[str]) -> tuple[list[str], bool, Path | None]:
+    remote = _origin_fetch_url(root)
+    _validate_network_git_configuration(root)
+    if not _is_standard_github_https_origin(remote):
+        return ["git", *args], False, None
+
+    executable = _github_cli_executable()
+    if executable is None:
+        return ["git", *args], True, None
+
+    helper = f"!{shlex.quote(str(executable))} auth git-credential"
+    return (
+        [
+            "git",
+            "-c",
+            "credential.helper=",
+            "-c",
+            "credential.https://github.com.helper=",
+            "-c",
+            f"credential.https://github.com.helper={helper}",
+            "-c",
+            "credential.interactive=false",
+            *args,
+        ],
+        True,
+        executable,
+    )
+
+
+def network_git(
+    *args: str,
+    cwd: Path,
+    check: bool = True,
+    allowed_returncodes: tuple[int, ...] = (),
+) -> subprocess.CompletedProcess[str]:
+    command, github_https, helper = _network_git_command(cwd, list(args))
+    result = run(command, cwd=cwd, check=False)
+    if result.returncode == 0 or result.returncode in allowed_returncodes:
+        return result
+
+    if github_https:
+        if helper is None:
+            raise LifecycleError(
+                "GitHub HTTPS Git operation failed and the GitHub CLI credential helper "
+                "is unavailable; install/authenticate gh or use a supported SSH origin"
+            )
+        auth = run(
+            ["gh", "auth", "status", "--hostname", "github.com"],
+            cwd=cwd,
+            check=False,
+            remove_env=("GH_REPO", "GH_HOST", "GH_ENTERPRISE_TOKEN"),
+        )
+        if auth.returncode != 0:
+            raise LifecycleError(
+                "GitHub HTTPS authentication is unavailable; authenticate GitHub CLI "
+                "for github.com before retrying"
+            )
+
+    if check:
+        detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+        raise LifecycleError(f"git {' '.join(args)}: {detail}")
+    return result
 
 
 def repo_root(cwd: Path | None = None) -> Path:
@@ -253,14 +433,11 @@ def synchronize_default_branch(root: Path) -> dict:
     remote_ref = f"refs/remotes/origin/{base}"
     local_before = git("rev-parse", "--verify", local_ref, cwd=root)
     remote_before = git("rev-parse", "--verify", remote_ref, cwd=root, check=False)
-    run(
-        [
-            "git",
-            "fetch",
-            "--no-tags",
-            "origin",
-            f"refs/heads/{base}:{remote_ref}",
-        ],
+    network_git(
+        "fetch",
+        "--no-tags",
+        "origin",
+        f"refs/heads/{base}:{remote_ref}",
         cwd=root,
     )
     fetched = git("rev-parse", "--verify", remote_ref, cwd=root)
@@ -363,23 +540,156 @@ def work_units_lock_path(worktree: Path) -> Path:
 
 
 @contextmanager
-def work_units_lock(record: WorktreeRecord):
-    path = work_units_lock_path(record.path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+def state_directory_lock(root: Path):
+    """Pin the real Task State directory and lock its no-follow lock file."""
+    directory = root / ".task-state"
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        directory_fd = os.open(directory, flags)
+    except OSError as exc:
+        raise LifecycleError("Task State directory must be a real local directory") from exc
+    try:
         try:
-            yield
+            metadata = os.fstat(directory_fd)
+        except OSError as exc:
+            raise LifecycleError("Task State directory is not safely accessible") from exc
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise LifecycleError("Task State path is not a directory")
+        lock_flags = os.O_RDWR | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            lock_flags |= os.O_NOFOLLOW
+        try:
+            lock_fd = os.open("work-units.lock", lock_flags, 0o600, dir_fd=directory_fd)
+        except OSError as exc:
+            raise LifecycleError("Task State lock is not safely accessible") from exc
+        try:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            except OSError as exc:
+                raise LifecycleError("Task State lock is not safely accessible") from exc
+            yield directory_fd
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            os.close(lock_fd)
+    finally:
+        os.close(directory_fd)
+
+
+@contextmanager
+def work_units_lock(record: WorktreeRecord):
+    with state_directory_lock(record.path) as directory_fd:
+        yield directory_fd
+
+
+def _safe_ref_parent(common: Path, branch: str) -> Path:
+    refs = common / "refs"
+    heads = refs / "heads"
+    for directory in (common, refs, heads):
+        try:
+            metadata = directory.lstat()
+        except OSError as exc:
+            raise LifecycleError("terminal ref directory is unavailable") from exc
+        if not stat.S_ISDIR(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
+            raise LifecycleError("terminal ref directory is unsafe")
+    current = heads
+    for part in branch.split("/")[:-1]:
+        current = current / part
+        try:
+            current.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        try:
+            metadata = current.lstat()
+        except OSError as exc:
+            raise LifecycleError("terminal ref directory is unavailable") from exc
+        if not stat.S_ISDIR(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
+            raise LifecycleError("terminal ref directory is unsafe")
+    return current
+
+
+@contextmanager
+def terminal_ref_locks(
+    record: WorktreeRecord,
+    *,
+    default_branch: str | None,
+    default_revision: str | None,
+):
+    """Hold exact Task/default ref locks through a terminal state write."""
+    branch = record.branch
+    if (
+        branch is None
+        or not isinstance(record.head, str)
+        or OID_RE.fullmatch(record.head) is None
+    ):
+        raise LifecycleError("terminal Task ref identity is incomplete")
+    refs = [(branch, record.head)]
+    if (default_branch is None) != (default_revision is None):
+        raise LifecycleError("terminal default ref identity is incomplete")
+    if default_branch is not None and default_revision is not None:
+        if not isinstance(default_revision, str) or OID_RE.fullmatch(default_revision) is None:
+            raise LifecycleError("terminal default ref identity is invalid")
+        refs.append((default_branch, default_revision))
+    if len({name for name, _ in refs}) != len(refs):
+        raise LifecycleError("terminal Task and default refs must be distinct")
+    common = common_git_dir(record.path)
+    acquired: list[tuple[int, Path, os.stat_result]] = []
+    try:
+        for name, revision in sorted(refs):
+            validate_branch_name(name)
+            parent = _safe_ref_parent(common, name)
+            lock = parent / (name.rsplit("/", 1)[-1] + ".lock")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            try:
+                descriptor = os.open(lock, flags, 0o600)
+            except OSError as exc:
+                raise LifecycleError(
+                    "terminal refs are concurrently locked or unavailable"
+                ) from exc
+            try:
+                os.write(descriptor, (revision + "\n").encode("ascii", "strict"))
+                os.fsync(descriptor)
+                acquired.append((descriptor, lock, os.fstat(descriptor)))
+            except Exception:
+                os.close(descriptor)
+                lock.unlink(missing_ok=True)
+                raise
+        yield
+    finally:
+        cleanup_error: LifecycleError | None = None
+        for descriptor, lock, locked in reversed(acquired):
+            os.close(descriptor)
+            try:
+                current = lock.lstat()
+            except OSError as exc:
+                cleanup_error = LifecycleError("terminal ref lock changed unexpectedly")
+                cleanup_error.__cause__ = exc
+                continue
+            if not stat.S_ISREG(current.st_mode) or (current.st_dev, current.st_ino) != (
+                locked.st_dev,
+                locked.st_ino,
+            ):
+                cleanup_error = LifecycleError("terminal ref lock changed unexpectedly")
+                continue
+            lock.unlink()
+        if cleanup_error is not None:
+            raise cleanup_error
 
 
 def atomic_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
-        handle.write(text)
-        temporary = Path(handle.name)
-    temporary.replace(path)
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(text)
+        temporary.replace(path)
+    except Exception:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+        raise
 
 
 def atomic_json(path: Path, value: dict) -> None:
@@ -425,6 +735,119 @@ def validate_failure_field(name: str, value: str, maximum: int) -> None:
         )
 
 
+def validate_provider_failure_record(value: object, destination: str) -> None:
+    if (
+        destination != "blocked"
+        or not isinstance(value, dict)
+        or set(value) != {"provider", "model", "error"}
+        or not all(isinstance(value.get(name), str) for name in ("provider", "model", "error"))
+    ):
+        raise LifecycleError("provider failure evidence is only valid for a blocked Work Unit")
+    validate_failure_field("provider", value["provider"], 200)
+    validate_failure_field("model", value["model"], 200)
+    validate_failure_field("error", value["error"], 4000)
+
+
+def validate_persisted_work_unit(identifier: object, unit: object) -> None:
+    expected_keys = {
+        "id", "requested_role", "objective", "semantic_sha256", "state",
+        "transitions", "created_at", "updated_at",
+    }
+    transition_keys = {"from", "to", "evidence", "evidence_sha256", "recorded_at"}
+    if not isinstance(identifier, str) or not isinstance(unit, dict) or set(unit) != expected_keys:
+        raise LifecycleError(f"invalid Work Unit record: {identifier}")
+    if (
+        unit["id"] != identifier
+        or not isinstance(unit["requested_role"], str)
+        or unit["requested_role"] not in WORK_UNIT_ROLES
+    ):
+        raise LifecycleError(f"invalid Work Unit identity: {identifier}")
+    objective = unit["objective"]
+    if not isinstance(objective, str):
+        raise LifecycleError(f"invalid Work Unit objective: {identifier}")
+    validate_objective(objective)
+    if unit["semantic_sha256"] != semantic_digest(objective):
+        raise LifecycleError(f"Work Unit objective digest mismatch: {identifier}")
+    if (
+        not isinstance(unit["state"], str)
+        or unit["state"] not in WORK_UNIT_STATES
+        or not isinstance(unit["transitions"], list)
+    ):
+        raise LifecycleError(f"invalid Work Unit state: {identifier}")
+    if not all(isinstance(unit[name], str) and unit[name] for name in ("created_at", "updated_at")):
+        raise LifecycleError(f"invalid Work Unit timestamps: {identifier}")
+    previous = "in-flight"
+    for transition in unit["transitions"]:
+        if (
+            not isinstance(transition, dict)
+            or not transition_keys.issubset(transition)
+            or set(transition) - transition_keys - {"provider_failure"}
+            or not isinstance(transition["from"], str)
+            or not isinstance(transition["to"], str)
+            or transition["from"] != previous
+            or transition["to"] not in WORK_UNIT_TRANSITIONS.get(previous, set())
+        ):
+            raise LifecycleError(f"invalid Work Unit transition chain: {identifier}")
+        evidence = transition["evidence"]
+        if not isinstance(evidence, str):
+            raise LifecycleError(f"invalid Work Unit evidence: {identifier}")
+        validate_evidence(evidence)
+        if transition["evidence_sha256"] != semantic_digest(evidence):
+            raise LifecycleError(f"Work Unit evidence digest mismatch: {identifier}")
+        if not isinstance(transition["recorded_at"], str) or not transition["recorded_at"]:
+            raise LifecycleError(f"invalid Work Unit transition timestamp: {identifier}")
+        if "provider_failure" in transition:
+            validate_provider_failure_record(transition["provider_failure"], transition["to"])
+        previous = transition["to"]
+    if unit["transitions"] and unit["transitions"][-1]["to"] != unit["state"]:
+        raise LifecycleError(f"Work Unit final state mismatch: {identifier}")
+    if not unit["transitions"] and unit["state"] != "in-flight":
+        raise LifecycleError(f"Work Unit has no state transition: {identifier}")
+
+
+def _opencode_effective_model(worktree: Path, role: str) -> str:
+    """Resolve the model OpenCode will run for ``role`` (fail closed).
+
+    Used when the agent file declares no ``model:``; the global OpenCode
+    configuration (or a user override such as OPENCODE_CONFIG) decides.
+    """
+
+    opencode = shutil.which("opencode")
+    if opencode is None:
+        raise LifecycleError(
+            f"role {role} declares no model and the opencode CLI is unavailable "
+            "to resolve the effective model"
+        )
+    try:
+        result = subprocess.run(
+            [opencode, "debug", "agents"],
+            cwd=worktree,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+        agents = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise LifecycleError(
+            f"cannot resolve the effective model for role {role} from opencode"
+        ) from exc
+    for agent in agents if isinstance(agents, list) else []:
+        if isinstance(agent, dict) and agent.get("name") == role:
+            model = agent.get("model")
+            if isinstance(model, dict):
+                provider, model_id = model.get("providerID"), model.get("id")
+                configured = f"{provider}/{model_id}"
+                if (
+                    isinstance(provider, str)
+                    and isinstance(model_id, str)
+                    and re.fullmatch(r"[^\s/]+/[^\s/]+", configured)
+                ):
+                    return configured
+            break
+    raise LifecycleError(f"opencode reports no effective model for role {role}")
+
+
 def configured_agent_model(worktree: Path, role: str) -> str:
     if role not in WORK_UNIT_ROLES:
         raise LifecycleError(f"invalid persisted Work Unit role: {role!r}")
@@ -444,10 +867,13 @@ def configured_agent_model(worktree: Path, role: str) -> str:
         match = re.fullmatch(r"model:\s*(.*?)\s*", line)
         if match is not None:
             declarations.append(match.group(1))
-    if len(declarations) != 1:
+    if len(declarations) > 1:
         raise LifecycleError(
-            f"configured agent must declare exactly one model for role {role}: {path}"
+            f"configured agent must declare at most one model for role {role}: {path}"
         )
+    if not declarations:
+        # No repository-local model: the user's OpenCode configuration decides.
+        return _opencode_effective_model(worktree, role)
     configured = declarations[0]
     if len(configured) >= 2 and configured[0] == configured[-1] and configured[0] in {'"', "'"}:
         configured = configured[1:-1]
@@ -466,18 +892,74 @@ def empty_work_units(record: WorktreeRecord, task: str) -> dict:
     }
 
 
-def read_work_units(record: WorktreeRecord, task: str) -> dict:
+def _read_work_units_bytes(record: WorktreeRecord, directory_fd: int | None = None) -> bytes | None:
+    owns_directory_fd = directory_fd is None
+    if owns_directory_fd:
+        directory = record.path / ".task-state"
+        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            directory_fd = os.open(directory, flags)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise LifecycleError("Task State directory is not safely readable") from exc
+    assert directory_fd is not None
+    try:
+        file_flags = os.O_RDONLY
+        if hasattr(os, "O_NOFOLLOW"):
+            file_flags |= os.O_NOFOLLOW
+        if hasattr(os, "O_NONBLOCK"):
+            file_flags |= os.O_NONBLOCK
+        try:
+            file_fd = os.open("work-units.json", file_flags, dir_fd=directory_fd)
+        except FileNotFoundError:
+            return None
+        try:
+            metadata = os.fstat(file_fd)
+            if not stat.S_ISREG(metadata.st_mode):
+                raise LifecycleError("Work Unit state file is not regular")
+            with os.fdopen(file_fd, "rb") as stream:
+                file_fd = -1
+                return stream.read()
+        finally:
+            if file_fd >= 0:
+                os.close(file_fd)
+    except LifecycleError:
+        raise
+    except OSError as exc:
+        raise LifecycleError("Work Unit state file is not safely readable") from exc
+    finally:
+        if owns_directory_fd:
+            os.close(directory_fd)
+
+
+def read_work_units(record: WorktreeRecord, task: str, *, directory_fd: int | None = None) -> dict:
     path = work_units_path(record.path)
-    if not path.is_file():
+    raw = _read_work_units_bytes(record, directory_fd)
+    if raw is None:
         return empty_work_units(record, task)
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        value = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise LifecycleError(f"invalid Work Unit state JSON: {path}") from exc
+    if not isinstance(value, dict):
+        raise LifecycleError(f"invalid Work Unit state schema: {path}")
+    expected_keys = {"schema_version", "task_id", "worktree", "branch", "units"}
+    if (
+        set(value) != expected_keys
+        or type(value.get("schema_version")) is not int
+        or value.get("schema_version") != 1
+    ):
+        raise LifecycleError(f"invalid Work Unit state schema: {path}")
     expected = {"schema_version": 1, "task_id": task, "worktree": str(record.path), "branch": record.branch}
     mismatches = [key for key, expected_value in expected.items() if value.get(key) != expected_value]
-    if mismatches or not isinstance(value.get("units"), dict):
+    units = value.get("units")
+    if mismatches or not isinstance(units, dict):
         raise LifecycleError("Work Unit state identity mismatch: " + ", ".join(mismatches or ["units"]))
+    for work_unit, unit in units.items():
+        validate_persisted_work_unit(work_unit, unit)
     return value
 
 
@@ -547,9 +1029,9 @@ def work_unit_create(root: Path, task: str, role: str, objective: str) -> None:
     record = require_local_task(root, task)
     require_resolved_contract(record, task)
     validate_work_unit_request(role, objective)
-    with work_units_lock(record):
+    with work_units_lock(record) as directory_fd:
         assert_task_identity(record, task)
-        value = read_work_units(record, task)
+        value = read_work_units(record, task, directory_fd=directory_fd)
         work_unit = next_work_unit_id(value, task)
         if work_unit in value["units"]:
             raise LifecycleError(f"Work Unit already exists: {work_unit}")
@@ -569,9 +1051,9 @@ def work_unit_register(root: Path, task: str, work_unit: str, role: str, objecti
     if not WORK_UNIT_RE.fullmatch(work_unit):
         raise LifecycleError(f"invalid Work Unit ID: {work_unit!r}")
     validate_work_unit_request(role, objective)
-    with work_units_lock(record):
+    with work_units_lock(record) as directory_fd:
         assert_task_identity(record, task)
-        value = read_work_units(record, task)
+        value = read_work_units(record, task, directory_fd=directory_fd)
         if work_unit in value["units"]:
             raise LifecycleError(f"Work Unit already exists: {work_unit}")
         unit = new_work_unit(work_unit, role, objective)
@@ -656,12 +1138,12 @@ def work_unit_state_set(
         if status != "blocked":
             raise LifecycleError("provider failure evidence is only valid for a blocked Work Unit")
         assert provider is not None and model is not None and error is not None
-        validate_failure_field("provider", provider, 200)
-        validate_failure_field("model", model, 200)
-        validate_failure_field("error", error, 4000)
-    with work_units_lock(record):
+        validate_provider_failure_record(
+            {"provider": provider, "model": model, "error": error}, status
+        )
+    with work_units_lock(record) as directory_fd:
         assert_task_identity(record, task)
-        value = read_work_units(record, task)
+        value = read_work_units(record, task, directory_fd=directory_fd)
         unit = value["units"].get(work_unit)
         if unit is None:
             raise LifecycleError(f"unknown Work Unit: {work_unit}")
@@ -705,10 +1187,7 @@ def work_unit_state_set(
     print(json.dumps(unit, sort_keys=True))
 
 
-def state_status(path: Path) -> str:
-    if not path.is_file():
-        raise LifecycleError(f"missing Task State: {path}")
-    text = path.read_text(encoding="utf-8")
+def _state_status_from_text(text: str, path: Path) -> str:
     sections = re.findall(r"(?ms)^## Current state\n\n(.*?)(?=^## |\Z)", text)
     statuses = re.findall(r"(?m)^- Status: ([A-Za-z0-9._-]+)$", text)
     section_statuses = (
@@ -725,6 +1204,16 @@ def state_status(path: Path) -> str:
     ):
         raise LifecycleError(f"invalid or missing Task State status in {path}")
     return statuses[0]
+
+
+def state_status(path: Path) -> str:
+    if not path.is_file():
+        raise LifecycleError(f"missing Task State: {path}")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise LifecycleError(f"cannot read Task State: {path}") from exc
+    return _state_status_from_text(text, path)
 
 
 def set_state_status(path: Path, status: str) -> None:
@@ -787,7 +1276,12 @@ def assert_task_identity(record: WorktreeRecord, task: str) -> None:
         raise LifecycleError("Task State identity mismatch: " + ", ".join(missing))
 
 
-def require_resolved_contract(record: WorktreeRecord, task: str) -> None:
+def require_resolved_contract(
+    record: WorktreeRecord,
+    task: str,
+    *,
+    directory_fd: int | None = None,
+) -> None:
     """Block every Task mutation until strict read-only initialization can pass."""
     path = state_path(record.path)
     text = path.read_text(encoding="utf-8")
@@ -808,7 +1302,7 @@ def require_resolved_contract(record: WorktreeRecord, task: str) -> None:
     if canonical or metadata:
         from task_contract import validate_contract
 
-        validate_contract(record.path, task)
+        validate_contract(record.path, task, directory_fd=directory_fd)
 
 
 def task_start(root: Path, task: str, slug: str, *, quiet: bool = False) -> WorktreeRecord:
@@ -923,9 +1417,9 @@ def task_status(root: Path, task: str) -> None:
 def task_state_set(root: Path, task: str, status: str) -> None:
     record = require_local_task(root, task)
     require_resolved_contract(record, task)
-    if status in {"draft-pr-created", "integration-pending"}:
+    if status in {"draft-pr-created", "integration-pending", "merged"}:
         raise LifecycleError(
-            f"{status} is reserved for the guarded pull request publication boundary"
+            f"{status} is reserved for guarded pull request lifecycle transitions"
         )
     with work_units_lock(record):
         assert_task_identity(record, task)
@@ -933,8 +1427,29 @@ def task_state_set(root: Path, task: str, status: str) -> None:
     print(json.dumps({"task": task, "status": status}))
 
 
+def _publication_evidence_bytes(record: WorktreeRecord, directory_fd: int) -> dict[str, bytes | None]:
+    import task_contract
+
+    try:
+        result = {
+            name: task_contract._read_state_file(directory_fd, name)
+            for name in ("verification.json", "work-units.json")
+        }
+        task_contract._assert_state_dir_binding(record.path, directory_fd)
+        return result
+    except LifecycleError:
+        raise
+    except OSError as exc:
+        raise LifecycleError("cannot read publication evidence safely") from exc
+
+
 def mark_task_publication_state(
-    record: WorktreeRecord, task: str, expected: str, target: str
+    record: WorktreeRecord,
+    task: str,
+    expected: str,
+    target: str,
+    *,
+    expected_evidence: dict[str, bytes | None] | None = None,
 ) -> str:
     """Narrow transition authority for validated PR creation/readiness."""
     allowed = {
@@ -945,8 +1460,14 @@ def mark_task_publication_state(
         raise LifecycleError("invalid guarded publication transition")
     validate_task(task)
     require_resolved_contract(record, task)
-    with work_units_lock(record):
+    if expected_evidence is not None and set(expected_evidence) != {"verification.json", "work-units.json"}:
+        raise LifecycleError("guarded publication evidence identity is invalid")
+    with work_units_lock(record) as directory_fd:
         assert_task_identity(record, task)
+        if expected_evidence is not None:
+            actual_evidence = _publication_evidence_bytes(record, directory_fd)
+            if actual_evidence != expected_evidence:
+                raise LifecycleError("publication evidence changed during guarded transition")
         path = state_path(record.path)
         previous = state_status(path)
         if previous == target:
@@ -959,22 +1480,392 @@ def mark_task_publication_state(
     return "transitioned"
 
 
-def mark_task_merged_from_integration(record: WorktreeRecord, task: str) -> str:
-    """Dedicated terminal transition used only after guarded merge reconciliation."""
+def recover_blocked_publication_ready(
+    record: WorktreeRecord,
+    task: str,
+    expected_state: bytes,
+    expected_evidence: dict[str, bytes | None],
+    recovery_receipt: bytes,
+) -> str:
+    """CAS a proven publication-only blocked Task to publication-ready.
+
+    This deliberately is not part of the general transition table: recovery
+    may use it only after its external publication evidence has been checked.
+    """
     validate_task(task)
+    if not isinstance(expected_state, bytes):
+        raise LifecycleError("expected Task State CAS value must be bytes")
+    evidence_names = {"work-units.json", "verification.json", "contract.json", "issue.json"}
+    if set(expected_evidence) != evidence_names or any(
+        value is not None and not isinstance(value, bytes)
+        for value in expected_evidence.values()
+    ):
+        raise LifecycleError("expected publication evidence CAS values are invalid")
     require_resolved_contract(record, task)
-    with work_units_lock(record):
+    import task_contract
+
+    receipt_path = private_state.publication_recovery_receipt(record.path)
+    try:
+        private_state.prepare(record.path, admin=True)
+        receipt_value = json.loads(recovery_receipt.decode("utf-8"))
+        private_state._validate_legacy_content(receipt_path, recovery_receipt)
+        private_state._validate_publication_recovery_topology(
+            receipt_path, receipt_value, private_state.topology(record.path)
+        )
+        with private_state.mutation_lock(record.path, admin=True):
+            try:
+                private_state.post_merge_publication_recovery_receipt(record.path).lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise LifecycleError(
+                    "post-merge publication recovery receipt conflicts with blocked recovery"
+                )
+            try:
+                receipt_path.lstat()
+            except FileNotFoundError:
+                private_state.exclusive_write_bytes(
+                    receipt_path, recovery_receipt, _lock_held=True
+                )
+            else:
+                existing = private_state.read_bytes(
+                    receipt_path, "publication recovery receipt"
+                )
+                if existing != recovery_receipt:
+                    raise LifecycleError(
+                        "conflicting publication recovery receipt already exists"
+                    )
+    except LifecycleError:
+        raise
+    except Exception as exc:
+        raise LifecycleError("cannot durably bind blocked publication recovery") from exc
+
+    try:
+        state_lock = task_contract.contract_state_lock(record.path)
+    except AttributeError as exc:  # pragma: no cover - verified module contract
+        raise LifecycleError("canonical Task State lock is unavailable") from exc
+    with state_lock as directory_fd:
+        current = current_worktree(record.path)
+        if current != record:
+            raise LifecycleError("local Task worktree identity changed")
+        registered = worktree_for_task(record.path, task)
+        if registered != record:
+            raise LifecycleError("Task worktree registration identity changed")
         assert_task_identity(record, task)
         path = state_path(record.path)
-        previous = state_status(path)
-        if previous == "merged":
-            return "already-finalized"
-        if previous != "integration-pending":
-            raise LifecycleError(
-                "post-merge finalization requires Task status integration-pending or merged; "
-                f"found {previous}"
+        try:
+            actual = task_contract._read_state_file(directory_fd, "task.md")
+            actual_evidence = {
+                name: task_contract._read_state_file(directory_fd, name)
+                for name in evidence_names
+            }
+            task_contract._assert_state_dir_binding(record.path, directory_fd)
+        except Exception as exc:
+            raise LifecycleError(f"cannot read Task State for guarded recovery: {path}") from exc
+        if actual != expected_state:
+            raise LifecycleError("Task State changed before guarded blocked recovery")
+        if actual_evidence != expected_evidence:
+            raise LifecycleError("publication evidence changed before guarded blocked recovery")
+        try:
+            text = actual.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise LifecycleError("Task State is not valid UTF-8") from exc
+        if _state_status_from_text(text, path) != "blocked":
+            raise LifecycleError("cannot update blocked Task State status")
+        updated, count = re.subn(
+            r"(?m)^- Status: blocked$", "- Status: publication-ready", text, count=1
+        )
+        if count != 1:
+            raise LifecycleError("cannot update blocked Task State status")
+        try:
+            task_contract._write_state_file(
+                directory_fd, "task.md", updated.encode("utf-8")
             )
-        set_state_status(path, "merged")
+            task_contract._assert_state_dir_binding(record.path, directory_fd)
+        except Exception as exc:
+            raise LifecycleError(f"cannot update Task State for guarded recovery: {path}") from exc
+    return "transitioned"
+
+
+def complete_blocked_publication_recovery(
+    record: WorktreeRecord,
+    task: str,
+    expected_state: bytes,
+    expected_evidence: dict[str, bytes | None],
+    recovery_receipt: bytes,
+) -> str:
+    """Consume the exact recovery receipt only after Draft convergence."""
+    validate_task(task)
+    evidence_names = {"work-units.json", "verification.json", "contract.json", "issue.json"}
+    if not isinstance(expected_state, bytes) or set(expected_evidence) != evidence_names:
+        raise LifecycleError("expected recovered publication subject is invalid")
+    require_resolved_contract(record, task)
+    import task_contract
+
+    receipt_path = private_state.publication_recovery_receipt(record.path)
+    try:
+        private_state.prepare(record.path, admin=True)
+        with private_state.mutation_lock(record.path, admin=True):
+            receipt_content, receipt_identity = private_state.read_bytes_identity(
+                receipt_path, "publication recovery receipt"
+            )
+            if receipt_content != recovery_receipt:
+                raise LifecycleError("publication recovery receipt changed before consumption")
+            with task_contract.contract_state_lock(record.path) as directory_fd:
+                current = current_worktree(record.path)
+                registered = worktree_for_task(record.path, task)
+                if current != record or registered != record:
+                    raise LifecycleError("Task worktree identity changed before receipt consumption")
+                assert_task_identity(record, task)
+                actual_state = task_contract._read_state_file(directory_fd, "task.md")
+                actual_evidence = {
+                    name: task_contract._read_state_file(directory_fd, name)
+                    for name in evidence_names
+                }
+                task_contract._assert_state_dir_binding(record.path, directory_fd)
+                if actual_state != expected_state or actual_evidence != expected_evidence:
+                    raise LifecycleError(
+                        "recovered publication subject changed before receipt consumption"
+                    )
+                private_state.unlink(
+                    receipt_path,
+                    expected_identity=receipt_identity,
+                    expected_content=recovery_receipt,
+                    _lock_held=True,
+                )
+    except LifecycleError:
+        raise
+    except Exception as exc:
+        raise LifecycleError("cannot consume blocked publication recovery receipt") from exc
+    return "consumed"
+
+
+def recover_post_merge_publication_pending(
+    record: WorktreeRecord,
+    task: str,
+    expected_state: bytes,
+    expected_evidence: dict[str, bytes | None],
+    recovery_receipt: bytes,
+) -> str:
+    """CAS an exactly proven merged publication to integration-pending."""
+    validate_task(task)
+    evidence_names = {"work-units.json", "verification.json", "contract.json", "issue.json"}
+    if (
+        not isinstance(expected_state, bytes)
+        or set(expected_evidence) != evidence_names
+        or any(value is not None and not isinstance(value, bytes) for value in expected_evidence.values())
+        or not isinstance(recovery_receipt, bytes)
+    ):
+        raise LifecycleError("expected post-merge publication subject is invalid")
+    require_resolved_contract(record, task)
+    import task_contract
+
+    receipt_path = private_state.post_merge_publication_recovery_receipt(record.path)
+    try:
+        private_state.prepare(record.path, admin=True)
+        receipt_value = json.loads(recovery_receipt.decode("utf-8"))
+        private_state._validate_legacy_content(receipt_path, recovery_receipt)
+        private_state._validate_publication_recovery_topology(
+            receipt_path, receipt_value, private_state.topology(record.path)
+        )
+        with private_state.mutation_lock(record.path, admin=True):
+            try:
+                private_state.publication_recovery_receipt(record.path).lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise LifecycleError(
+                    "blocked publication recovery receipt conflicts with post-merge recovery"
+                )
+            try:
+                receipt_path.lstat()
+            except FileNotFoundError:
+                private_state.exclusive_write_bytes(
+                    receipt_path, recovery_receipt, _lock_held=True
+                )
+            else:
+                existing = private_state.read_bytes(
+                    receipt_path, "post-merge publication recovery receipt"
+                )
+                if existing != recovery_receipt:
+                    raise LifecycleError(
+                        "conflicting post-merge publication recovery receipt already exists"
+                    )
+    except LifecycleError:
+        raise
+    except Exception as exc:
+        raise LifecycleError("cannot durably bind post-merge publication recovery") from exc
+
+    with task_contract.contract_state_lock(record.path) as directory_fd:
+        current = current_worktree(record.path)
+        registered = worktree_for_task(record.path, task)
+        if current != record or registered != record:
+            raise LifecycleError("Task worktree identity changed during post-merge recovery")
+        assert_task_identity(record, task)
+        actual = task_contract._read_state_file(directory_fd, "task.md")
+        actual_evidence = {
+            name: task_contract._read_state_file(directory_fd, name)
+            for name in evidence_names
+        }
+        task_contract._assert_state_dir_binding(record.path, directory_fd)
+        if actual != expected_state:
+            raise LifecycleError("Task State changed before guarded post-merge recovery")
+        if actual_evidence != expected_evidence:
+            raise LifecycleError("publication evidence changed before guarded post-merge recovery")
+        try:
+            text = actual.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise LifecycleError("Task State is not valid UTF-8") from exc
+        try:
+            current_status = _state_status_from_text(text, state_path(record.path))
+        except LifecycleError as exc:
+            raise LifecycleError("cannot update post-merge Task State status") from exc
+        if current_status != "draft-pr-created":
+            raise LifecycleError("cannot update post-merge Task State status")
+        updated, count = re.subn(
+            r"(?m)^- Status: draft-pr-created$",
+            "- Status: integration-pending",
+            text,
+            count=1,
+        )
+        if count != 1:
+            raise LifecycleError("cannot update post-merge Task State status")
+        task_contract._write_state_file(directory_fd, "task.md", updated.encode("utf-8"))
+        task_contract._assert_state_dir_binding(record.path, directory_fd)
+    return "transitioned"
+
+
+def complete_post_merge_publication_recovery(
+    record: WorktreeRecord,
+    task: str,
+    expected_state: bytes,
+    expected_evidence: dict[str, bytes | None],
+    recovery_receipt: bytes,
+) -> str:
+    """Consume the exact post-merge receipt after integration-pending convergence."""
+    validate_task(task)
+    evidence_names = {"work-units.json", "verification.json", "contract.json", "issue.json"}
+    if not isinstance(expected_state, bytes) or set(expected_evidence) != evidence_names:
+        raise LifecycleError("expected recovered post-merge publication subject is invalid")
+    require_resolved_contract(record, task)
+    import task_contract
+
+    receipt_path = private_state.post_merge_publication_recovery_receipt(record.path)
+    try:
+        private_state.prepare(record.path, admin=True)
+        with private_state.mutation_lock(record.path, admin=True):
+            receipt_content, receipt_identity = private_state.read_bytes_identity(
+                receipt_path, "post-merge publication recovery receipt"
+            )
+            if receipt_content != recovery_receipt:
+                raise LifecycleError(
+                    "post-merge publication recovery receipt changed before consumption"
+                )
+            with task_contract.contract_state_lock(record.path) as directory_fd:
+                current = current_worktree(record.path)
+                registered = worktree_for_task(record.path, task)
+                if current != record or registered != record:
+                    raise LifecycleError("Task worktree identity changed before receipt consumption")
+                assert_task_identity(record, task)
+                actual_state = task_contract._read_state_file(directory_fd, "task.md")
+                actual_evidence = {
+                    name: task_contract._read_state_file(directory_fd, name)
+                    for name in evidence_names
+                }
+                task_contract._assert_state_dir_binding(record.path, directory_fd)
+                if actual_state != expected_state or actual_evidence != expected_evidence:
+                    raise LifecycleError(
+                        "post-merge publication subject changed before receipt consumption"
+                    )
+                try:
+                    state_text = actual_state.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise LifecycleError("Task State is not valid UTF-8") from exc
+                if _state_status_from_text(state_text, state_path(record.path)) != "integration-pending":
+                    raise LifecycleError(
+                        "post-merge recovery receipt requires integration-pending Task State"
+                    )
+                private_state.unlink(
+                    receipt_path,
+                    expected_identity=receipt_identity,
+                    expected_content=recovery_receipt,
+                    _lock_held=True,
+                )
+    except LifecycleError:
+        raise
+    except Exception as exc:
+        raise LifecycleError("cannot consume post-merge publication recovery receipt") from exc
+    return "consumed"
+
+
+def mark_task_merged_from_integration(
+    record: WorktreeRecord,
+    task: str,
+    *,
+    expected_head: str | None = None,
+    validate_before_write: Callable[[], None] | None = None,
+    default_branch: str | None = None,
+    default_revision: str | None = None,
+) -> str:
+    """Dedicated terminal transition used only after guarded merge reconciliation."""
+    validate_task(task)
+    current = record
+    if expected_head is not None:
+        if not isinstance(expected_head, str) or OID_RE.fullmatch(expected_head) is None:
+            raise LifecycleError("finalization expected Task HEAD is invalid")
+        current = worktree_for_task(record.path, task)
+        if (
+            current.path != record.path
+            or current.branch != record.branch
+            or not isinstance(current.head, str)
+            or current.head.casefold() != expected_head.casefold()
+        ):
+            raise LifecycleError("Task worktree identity changed before finalization")
+    with work_units_lock(record) as directory_fd:
+        ref_context = (
+            terminal_ref_locks(
+                record,
+                default_branch=default_branch,
+                default_revision=default_revision,
+            )
+            if expected_head is not None
+            else nullcontext()
+        )
+        with ref_context:
+            if expected_head is not None:
+                current = worktree_for_task(record.path, task)
+                if (
+                    current.path != record.path
+                    or current.branch != record.branch
+                    or not isinstance(current.head, str)
+                    or current.head.casefold() != expected_head.casefold()
+                ):
+                    raise LifecycleError("Task worktree identity changed before finalization")
+                local_head = git("rev-parse", "--verify", "HEAD^{commit}", cwd=current.path)
+                if local_head.casefold() != expected_head.casefold():
+                    raise LifecycleError("Task HEAD changed before finalization")
+                recorded_head = extract_identity_value(
+                    state_path(current.path), "Published head SHA"
+                )
+                if recorded_head and recorded_head.casefold() != "none":
+                    if recorded_head.casefold() != expected_head.casefold():
+                        raise LifecycleError(
+                            "Task State published head changed before finalization"
+                        )
+            assert_task_identity(current, task)
+            require_resolved_contract(current, task, directory_fd=directory_fd)
+            if validate_before_write is not None:
+                validate_before_write()
+            path = state_path(current.path)
+            previous = state_status(path)
+            if previous == "merged":
+                return "already-finalized"
+            if previous != "integration-pending":
+                raise LifecycleError(
+                    "post-merge finalization requires Task status integration-pending or merged; "
+                    f"found {previous}"
+                )
+            set_state_status(path, "merged")
     return "finalized"
 
 
@@ -988,17 +1879,15 @@ def extract_identity_value(path: Path, label: str) -> str | None:
 def remote_branch_head(record: WorktreeRecord) -> str | None:
     """Resolve the live origin branch, distinguishing deletion from failures."""
     assert record.branch is not None
-    result = run(
-        [
-            "git",
-            "ls-remote",
-            "--exit-code",
-            "--heads",
-            "origin",
-            f"refs/heads/{record.branch}",
-        ],
+    result = network_git(
+        "ls-remote",
+        "--exit-code",
+        "--heads",
+        "origin",
+        f"refs/heads/{record.branch}",
         cwd=record.path,
         check=False,
+        allowed_returncodes=(2,),
     )
     if result.returncode == 2 and not result.stdout.strip():
         return None
@@ -1011,7 +1900,7 @@ def remote_branch_head(record: WorktreeRecord) -> str | None:
         len(lines) != 1
         or len(lines[0]) != 2
         or lines[0][1] != expected_ref
-        or not re.fullmatch(r"[0-9a-fA-F]{40,64}", lines[0][0])
+        or OID_RE.fullmatch(lines[0][0]) is None
     ):
         raise LifecycleError("cleanup refused: live Task branch response is invalid or ambiguous")
     return lines[0][0].lower()
@@ -1042,7 +1931,7 @@ def unpushed_commits(record: WorktreeRecord, state: Path) -> int:
 
 
 def require_cleanup_base_revision(root: Path, base_revision: str) -> None:
-    if not re.fullmatch(r"[0-9a-fA-F]{40,64}", base_revision):
+    if not isinstance(base_revision, str) or OID_RE.fullmatch(base_revision) is None:
         raise LifecycleError("cleanup refused: Task Base revision is missing or invalid")
     result = run(
         ["git", "merge-base", "--is-ancestor", base_revision, default_branch(root)],
@@ -1088,7 +1977,28 @@ def cleanup_repository(root: Path) -> str:
     return repository
 
 
-def cleanup_prs(root: Path, branch: str, repository: str) -> list[dict]:
+def _repository_identity(value: object, label: str) -> str:
+    if not isinstance(value, str) or value.count("/") != 1:
+        raise LifecycleError(f"cleanup refused: GitHub pull request {label} is invalid")
+    owner, name = value.split("/", 1)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(
+        r"[A-Za-z0-9_.-]+", name
+    ):
+        raise LifecycleError(f"cleanup refused: GitHub pull request {label} is invalid")
+    return value
+
+
+def _github_timestamp(value: object) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None
+
+
+def pull_requests_for_branch(root: Path, branch: str, repository: str) -> list[dict]:
     owner = repository.split("/", 1)[0]
     result = gh(
         "api",
@@ -1107,37 +2017,95 @@ def cleanup_prs(root: Path, branch: str, repository: str) -> list[dict]:
         check=False,
     )
     if result.returncode != 0:
-        raise LifecycleError("cleanup refused: cannot reconstruct GitHub pull request evidence")
+        raise LifecycleError("cannot reconstruct GitHub pull request evidence")
     try:
         value = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise LifecycleError("cleanup refused: GitHub pull request evidence is invalid") from exc
+    except ValueError as exc:
+        raise LifecycleError("GitHub pull request evidence is invalid") from exc
     if not isinstance(value, list) or any(not isinstance(page, list) for page in value):
-        raise LifecycleError("cleanup refused: GitHub pull request evidence is invalid")
+        raise LifecycleError("GitHub pull request evidence is invalid")
     matches = []
     for item in (entry for page in value for entry in page):
         if not isinstance(item, dict):
-            raise LifecycleError("cleanup refused: GitHub pull request evidence is invalid")
+            raise LifecycleError("GitHub pull request evidence is invalid")
         head = item.get("head")
         base = item.get("base")
         head_repo = head.get("repo") if isinstance(head, dict) else None
         if not isinstance(head, dict) or not isinstance(base, dict):
-            raise LifecycleError("cleanup refused: GitHub pull request evidence is invalid")
-        if head.get("ref") != branch:
+            raise LifecycleError("GitHub pull request evidence is invalid")
+        if not isinstance(head_repo, dict) or not isinstance(base.get("repo"), dict):
+            raise LifecycleError("GitHub pull request evidence is invalid")
+        number = item.get("number")
+        state = item.get("state")
+        merged_at = item.get("merged_at")
+        draft = item.get("draft")
+        head_ref = head.get("ref")
+        head_sha = head.get("sha")
+        head_repository = _repository_identity(head_repo.get("full_name"), "head repository")
+        base_ref = base.get("ref")
+        base_sha = base.get("sha")
+        base_repository = _repository_identity(
+            base["repo"].get("full_name"), "base repository"
+        )
+        if (
+            not isinstance(number, int)
+            or isinstance(number, bool)
+            or number < 1
+            or not isinstance(state, str)
+            or state not in {"open", "closed"}
+            or "merged_at" not in item
+            or (merged_at is not None and not _github_timestamp(merged_at))
+            or (merged_at is not None and state != "closed")
+            or not isinstance(draft, bool)
+            or not isinstance(head_ref, str)
+            or not head_ref
+            or not isinstance(head_sha, str)
+            or OID_RE.fullmatch(head_sha) is None
+            or not isinstance(base_ref, str)
+            or not base_ref
+            or not isinstance(base_sha, str)
+            or OID_RE.fullmatch(base_sha) is None
+            or (
+                item.get("merge_commit_sha") is not None
+                and (
+                    not isinstance(item.get("merge_commit_sha"), str)
+                    or OID_RE.fullmatch(item["merge_commit_sha"]) is None
+                )
+            )
+            or (merged_at is not None and item.get("merge_commit_sha") is None)
+        ):
+            raise LifecycleError("GitHub pull request evidence is invalid")
+        if head_ref != branch:
             continue
         matches.append(
             {
-                "number": item.get("number"),
-                "state": "MERGED" if item.get("merged_at") else str(item.get("state", "")).upper(),
-                "headRefName": head.get("ref"),
-                "headRefOid": head.get("sha"),
-                "baseRefName": base.get("ref"),
-                "isCrossRepository": not isinstance(head_repo, dict)
-                or str(head_repo.get("full_name", "")).casefold() != repository.casefold(),
+                "number": number,
+                "state": "MERGED" if merged_at else state.upper(),
+                "merged_at": merged_at,
+                "draft": draft,
+                "headRefName": head_ref,
+                "headRefOid": head_sha,
+                "headRepository": head_repository,
+                "baseRefName": base_ref,
+                "baseRefOid": base_sha,
+                "baseRepository": base_repository,
+                "isCrossRepository": (
+                    head_repository.casefold() != repository.casefold()
+                    or base_repository.casefold() != repository.casefold()
+                ),
                 "mergeCommit": {"oid": item.get("merge_commit_sha")},
             }
         )
     return matches
+
+
+def cleanup_prs(root: Path, branch: str, repository: str) -> list[dict]:
+    try:
+        return pull_requests_for_branch(root, branch, repository)
+    except LifecycleError as exc:
+        if str(exc).startswith("cleanup refused:"):
+            raise
+        raise LifecycleError(f"cleanup refused: {exc}") from exc
 
 
 def merged_cleanup_evidence(
@@ -1150,17 +2118,24 @@ def merged_cleanup_evidence(
         raise LifecycleError("cleanup refused: merged Task pull request identity is missing or ambiguous")
     pr = matches[0]
     published_head = pr.get("headRefOid")
+    base_revision = pr.get("baseRefOid")
     if (
         pr.get("state") != "MERGED"
         or pr.get("headRefName") != record.branch
         or pr.get("baseRefName") != default_branch(root)
         or pr.get("isCrossRepository") is not False
         or not isinstance(pr.get("number"), int)
+        or isinstance(pr.get("number"), bool)
+        or pr.get("number") < 1
         or not isinstance(published_head, str)
-        or not re.fullmatch(r"[0-9a-fA-F]{40,64}", published_head)
+        or OID_RE.fullmatch(published_head) is None
+        or not isinstance(base_revision, str)
+        or OID_RE.fullmatch(base_revision) is None
     ):
         raise LifecycleError("cleanup refused: merged pull request evidence does not match the Task")
     published_head = published_head.lower()
+    base_revision = base_revision.lower()
+    require_cleanup_base_revision(root, base_revision)
     if local_head.lower() != published_head:
         raise LifecycleError("cleanup refused: local Task head does not match published PR head")
     ahead = git(
@@ -1170,7 +2145,7 @@ def merged_cleanup_evidence(
         raise LifecycleError("cleanup refused: local Task branch is ahead of published PR head")
     recorded = extract_identity_value(state, "Published head SHA")
     if recorded and recorded.casefold() != "none":
-        if not re.fullmatch(r"[0-9a-fA-F]{40,64}", recorded) or recorded.lower() != published_head:
+        if OID_RE.fullmatch(recorded) is None or recorded.lower() != published_head:
             raise LifecycleError("cleanup refused: Task State published head does not match GitHub")
     remote_head = remote_branch_head(record)
     if remote_head is not None and remote_head != published_head:
@@ -1179,6 +2154,7 @@ def merged_cleanup_evidence(
         "repository": repository,
         "pr": pr["number"],
         "published_head": published_head,
+        "base_revision": base_revision,
         "upstream": "deleted" if remote_head is None else "live",
     }
 
@@ -1247,7 +2223,7 @@ def read_cleanup_receipt(path: Path, task: str) -> dict:
         or not isinstance(value.get("worktree"), str)
         or not branch_matches_task(value.get("branch"), task)
         or not isinstance(value.get("local_head"), str)
-        or not re.fullmatch(r"[0-9a-fA-F]{40,64}", value["local_head"])
+        or OID_RE.fullmatch(value["local_head"]) is None
         or not isinstance(value.get("evidence"), dict)
     ):
         raise LifecycleError("cleanup receipt is invalid")
@@ -1257,7 +2233,28 @@ def read_cleanup_receipt(path: Path, task: str) -> dict:
         or not isinstance(evidence.get("repository"), str)
         or evidence.get("upstream") != "cancelled-safe"
         or not isinstance(evidence.get("base_revision"), str)
-        or not re.fullmatch(r"[0-9a-fA-F]{40,64}", evidence["base_revision"])
+        or OID_RE.fullmatch(evidence["base_revision"]) is None
+    ):
+        raise LifecycleError("cleanup receipt is invalid")
+    if value["status"] == "merged" and (
+        set(evidence) not in (
+            {"repository", "pr", "published_head", "upstream"},
+            {"repository", "pr", "published_head", "base_revision", "upstream"},
+        )
+        or not isinstance(evidence.get("repository"), str)
+        or not isinstance(evidence.get("pr"), int)
+        or isinstance(evidence.get("pr"), bool)
+        or evidence.get("pr") < 1
+        or not isinstance(evidence.get("published_head"), str)
+        or OID_RE.fullmatch(evidence["published_head"]) is None
+        or (
+            "base_revision" in evidence
+            and (
+                not isinstance(evidence.get("base_revision"), str)
+                or OID_RE.fullmatch(evidence["base_revision"]) is None
+            )
+        )
+        or evidence.get("upstream") not in {"deleted", "live"}
     ):
         raise LifecycleError("cleanup receipt is invalid")
     return value
@@ -1274,7 +2271,20 @@ def finish_cleanup(root: Path, plan: dict, receipt: Path) -> None:
         if len(registered) != 1 or registered[0].path != expected_path or registered[0].branch != branch:
             raise LifecycleError("cleanup receipt conflicts with current worktree registration")
         current = cleanup_plan(root, task)
-        if current != plan:
+        if plan["status"] == "merged" and "base_revision" not in plan["evidence"]:
+            legacy_evidence = {
+                key: value for key, value in current["evidence"].items() if key != "base_revision"
+            }
+            if legacy_evidence != plan["evidence"]:
+                raise LifecycleError("cleanup evidence changed before worktree removal")
+            plan = current
+            try:
+                private_state.write_bytes(
+                    receipt, (json.dumps(plan, sort_keys=True) + "\n").encode()
+                )
+            except private_state.GitPrivateStateError as exc:
+                raise LifecycleError("cleanup receipt migration failed") from exc
+        elif current != plan:
             raise LifecycleError("cleanup evidence changed before worktree removal")
         run(["git", "worktree", "remove", str(expected_path)], cwd=root)
     if any(r.path == expected_path or r.branch == branch for r in parse_worktrees(root)):
@@ -1292,19 +2302,38 @@ def finish_cleanup(root: Path, plan: dict, receipt: Path) -> None:
             if repository.casefold() != plan["evidence"].get("repository", "").casefold():
                 raise LifecycleError("cleanup repository identity changed after worktree removal")
             matches = cleanup_prs(root, branch, repository)
+            base_revision = plan["evidence"].get("base_revision")
+            migrated_plan = None
+            if plan["status"] == "merged" and base_revision is None and len(matches) == 1:
+                base_revision = matches[0].get("baseRefOid")
+                if isinstance(base_revision, str) and OID_RE.fullmatch(base_revision):
+                    base_revision = base_revision.lower()
+                    migrated_plan = plan = {
+                        **plan,
+                        "evidence": {**plan["evidence"], "base_revision": base_revision},
+                    }
             if (
                 len(matches) != 1
                 or matches[0].get("state") != "MERGED"
                 or matches[0].get("headRefOid", "").lower() != expected_head
                 or matches[0].get("headRefName") != branch
                 or matches[0].get("baseRefName") != default_branch(root)
+                or matches[0].get("baseRefOid", "").lower() != base_revision
                 or matches[0].get("isCrossRepository") is not False
                 or matches[0].get("number") != plan["evidence"].get("pr")
             ):
                 raise LifecycleError("cleanup merged PR evidence changed after worktree removal")
+            require_cleanup_base_revision(root, base_revision)
             remote_head = remote_branch_head(WorktreeRecord(root, branch, expected_head))
             if remote_head is not None and remote_head != expected_head:
                 raise LifecycleError("cleanup remote Task branch changed after worktree removal")
+            if migrated_plan is not None:
+                try:
+                    private_state.write_bytes(
+                        receipt, (json.dumps(migrated_plan, sort_keys=True) + "\n").encode()
+                    )
+                except private_state.GitPrivateStateError as exc:
+                    raise LifecycleError("cleanup receipt migration failed") from exc
         else:
             require_cleanup_base_revision(root, plan["evidence"]["base_revision"])
             repository = cleanup_repository(root)

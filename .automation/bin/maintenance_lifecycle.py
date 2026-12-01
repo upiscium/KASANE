@@ -100,7 +100,7 @@ def _validate_active_receipt(record: lifecycle.WorktreeRecord, task: str) -> dic
         or receipt.get("worktree") != str(record.path)
     ):
         raise MaintenanceError("active maintenance receipt identity mismatch")
-    if upgrade.consumed_receipt_path(record.path).exists():
+    if os.path.lexists(upgrade.consumed_receipt_path(record.path)):
         raise MaintenanceError("active and consumed maintenance receipts coexist")
     head = upgrade.git_head(record.path)
     if receipt.get("authority_head") != head or record.head != head:
@@ -131,7 +131,7 @@ def _validate_active_receipt(record: lifecycle.WorktreeRecord, task: str) -> dic
 def _validate_consumed_receipt(
     record: lifecycle.WorktreeRecord, task: str
 ) -> dict:
-    if upgrade.receipt_path(record.path).exists():
+    if os.path.lexists(upgrade.receipt_path(record.path)):
         raise MaintenanceError("active maintenance receipt still exists after commit")
     path = upgrade.consumed_receipt_path(record.path)
     value = _read_json_regular(path, "consumed maintenance receipt")
@@ -255,10 +255,17 @@ def _pr_evidence(
         "headRefName": record.branch,
         "baseRefName": agent_core.default_branch(record.path),
         "headRefOid": commit,
-        "isCrossRepository": False,
     }
     mismatches = [name for name, wanted in expected.items() if pr.get(name) != wanted]
-    if mismatches or not isinstance(pr.get("number"), int):
+    if pr.get("isCrossRepository") is not False:
+        mismatches.append("isCrossRepository")
+    number = pr.get("number")
+    if (
+        mismatches
+        or not isinstance(number, int)
+        or isinstance(number, bool)
+        or number < 1
+    ):
         raise MaintenanceError(
             "maintenance pull request identity is stale or inconsistent: "
             + ", ".join(mismatches or ["number"])
@@ -339,7 +346,7 @@ def _maintenance_stage(
 
     active = upgrade.receipt_path(record.path)
     consumed = upgrade.consumed_receipt_path(record.path)
-    if active.exists():
+    if os.path.lexists(active):
         receipt = _validate_active_receipt(record, task)
         return {
             **contract,
@@ -349,7 +356,7 @@ def _maintenance_stage(
             "stage": "applied",
             "sourceRevision": receipt["source_revision"],
         }
-    if consumed.exists():
+    if os.path.lexists(consumed):
         receipt = _validate_consumed_receipt(record, task)
         commit = receipt["commit_sha"]
         remote = _remote_head(record)
@@ -396,9 +403,339 @@ def _maintenance_stage(
     }
 
 
+def _require_live_maintenance_contract(
+    record: lifecycle.WorktreeRecord,
+    task: str,
+    contract: dict,
+    *,
+    closed_only: bool = False,
+    runner=None,
+) -> None:
+    """Bind live Issue fields to the frozen contract (allow only closure drift)."""
+    try:
+        identity, live_issue = task_contract.fetch_issue(
+            record.path, task, runner=runner, allow_closed=True
+        )
+        if identity != contract["repository"]:
+            raise MaintenanceError("maintenance Issue repository changed")
+        state = live_issue["state"]
+        if closed_only and state != "closed":
+            raise MaintenanceError("closed maintenance Issue state changed")
+        normalized = task_contract.authoritative_payload(live_issue, int(task), identity)
+        if state == "closed":
+            normalized["state"] = "open"
+        if task_contract._digest(normalized) != contract["sha256"]:
+            raise MaintenanceError("maintenance Issue content differs from the frozen Task Contract")
+    except task_contract.ContractError as exc:
+        raise MaintenanceError(str(exc)) from exc
+
+
 def maintenance_check(root_path: Path, task: str) -> dict:
-    record, contract = _validated_contract(root_path, task)
+    try:
+        record, contract = _validated_contract(root_path, task)
+    except MaintenanceError as exc:
+        if str(exc) != "Issue must be open":
+            raise
+    else:
+        return _maintenance_stage(record, task, contract)
+
+    # A merged maintenance PR normally closes its Issue. Only this exact
+    # closed-Issue condition may use the frozen Task Contract, and only after
+    # proving the immutable PR/verification/terminal publication evidence.
+    record, contract = _stored_contract(root_path, task)
+    if lifecycle.state_status(lifecycle.state_path(record.path)) != "merged":
+        raise MaintenanceError("closed Issue cannot resume an unmerged maintenance Task")
+    _require_live_maintenance_contract(record, task, contract, closed_only=True)
+    receipt = _validate_consumed_receipt(record, task)
+    commit = receipt["commit_sha"]
+    _, title, body = _publication_evidence(record, task, receipt)
+    pr = _pr_evidence(record, contract["repository"], commit)
+    if pr is None or pr.get("state") != "MERGED":
+        raise MaintenanceError("merged maintenance Task has no exact merged PR")
+    live = _merged_pr(
+        root_path, record, contract["repository"], pr["number"], commit, title, body
+    )
+    publication_line = (
+        f"PR #{pr['number']} merged from {commit}; "
+        f"merge commit {live['mergeCommitOid']}; finalization finalized"
+    )
+    _validate_finalized_publication(
+        lifecycle.state_path(record.path).read_text(encoding="utf-8"),
+        publication_line,
+    )
     return _maintenance_stage(record, task, contract)
+
+
+def _optional_regular_bytes(path: Path, description: str) -> bytes | None:
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise MaintenanceError(f"{description} is unavailable or unsafe") from exc
+    if not stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
+        raise MaintenanceError(f"{description} is unavailable or unsafe")
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise MaintenanceError(f"{description} is unavailable or unsafe") from exc
+
+
+def _require_no_refresh_evidence(record: lifecycle.WorktreeRecord, task: str) -> bytes | None:
+    units = lifecycle.read_work_units(record, task)
+    if units.get("units"):
+        raise MaintenanceError("Task Contract refresh requires no Work Units")
+    state = lifecycle.state_path(record.path).read_text(encoding="utf-8")
+    empty_fragments = (
+        "## Work Units\n\nNone yet.",
+        "### Changed files\n\nNone yet.",
+        "### Commands\n\nNone yet.",
+        "### Reviews\n\nNone yet.",
+        "- Commit: none",
+        "- Remote branch: none",
+        "- Pull request: none",
+        "- Published head SHA: none",
+    )
+    if any(state.count(fragment) != 1 for fragment in empty_fragments) or "### Maintenance publication" in state:
+        raise MaintenanceError("Task Contract refresh requires no review or publication evidence")
+    state_dir = record.path / ".task-state"
+    for name in ("verification.json", "pr-title.txt", "pr-body.md"):
+        if _optional_regular_bytes(state_dir / name, name) is not None:
+            raise MaintenanceError("Task Contract refresh requires no verification or publication evidence")
+    return _optional_regular_bytes(state_dir / "work-units.json", "Work Unit state")
+
+
+def _git_refresh_value(record: lifecycle.WorktreeRecord, *arguments: str) -> str:
+    try:
+        return lifecycle.run(["git", *arguments], cwd=record.path).stdout
+    except lifecycle.LifecycleError as exc:
+        raise MaintenanceError(str(exc)) from exc
+
+
+def _refresh_index_bytes(record: lifecycle.WorktreeRecord) -> bytes:
+    raw = _git_refresh_value(record, "rev-parse", "--git-path", "index").strip()
+    if not raw:
+        raise MaintenanceError("cannot resolve the Task worktree index")
+    path = Path(raw)
+    if not path.is_absolute():
+        path = record.path / path
+    value = _optional_regular_bytes(path, "Task worktree index")
+    if value is None:
+        raise MaintenanceError("Task worktree index is unavailable or unsafe")
+    return value
+
+
+def _refresh_identity(record: lifecycle.WorktreeRecord, task: str) -> dict:
+    text = lifecycle.state_path(record.path).read_text(encoding="utf-8")
+    values: dict[str, str] = {}
+    for label in ("Task ID", "Branch", "Worktree", "Base branch", "Base revision"):
+        matches = re.findall(rf"(?m)^- {re.escape(label)}: ([^\r\n]+)$", text)
+        if len(matches) != 1 or not matches[0].strip():
+            raise MaintenanceError(f"Task Contract refresh identity is ambiguous: {label}")
+        values[label] = matches[0].strip()
+    if (
+        values["Task ID"] != task
+        or values["Branch"] != record.branch
+        or Path(values["Worktree"]).resolve() != record.path
+    ):
+        raise MaintenanceError("Task Contract refresh Task/branch/worktree identity mismatch")
+    try:
+        default = lifecycle.default_branch(record.path)
+    except lifecycle.LifecycleError as exc:
+        raise MaintenanceError(str(exc)) from exc
+    if values["Base branch"] != default or re.fullmatch(
+        r"(?:[0-9a-f]{40}|[0-9a-f]{64})", values["Base revision"]
+    ) is None:
+        raise MaintenanceError("Task Contract refresh base identity mismatch")
+    return values
+
+
+def _refresh_protected_snapshot(
+    record: lifecycle.WorktreeRecord, task: str, stage: str, receipt: dict | None
+) -> dict:
+    fresh = lifecycle.worktree_for_task(record.path, task)
+    if fresh.path != record.path or fresh.branch != record.branch:
+        raise MaintenanceError("maintenance Task worktree identity changed")
+    if lifecycle.state_status(lifecycle.state_path(record.path)) != "initialized":
+        raise MaintenanceError("Task Contract refresh requires initialized Task State")
+    work_units = _require_no_refresh_evidence(record, task)
+    identity = _refresh_identity(record, task)
+    active_path = upgrade.receipt_path(record.path)
+    consumed_path = upgrade.consumed_receipt_path(record.path)
+    if os.path.lexists(consumed_path):
+        raise MaintenanceError("Task Contract refresh rejects a consumed maintenance receipt")
+    active = _optional_regular_bytes(active_path, "active maintenance receipt")
+    canonical_authority, legacy_authority = upgrade._authority_locations(record.path)
+    authority_paths = tuple(
+        dict.fromkeys(
+            path for path in (canonical_authority, legacy_authority) if path is not None
+        )
+    )
+    provenance_paths = tuple(
+        dict.fromkeys(
+            [upgrade.source_recovery_proof_path(record.path)]
+            + [path.parent / upgrade.SOURCE_RECOVERY_PROOF_NAME for path in authority_paths]
+        )
+    )
+    authorities = {
+        str(path): _optional_regular_bytes(path, "maintenance authority")
+        for path in authority_paths
+    }
+    provenances = {
+        str(path): _optional_regular_bytes(path, "maintenance provenance")
+        for path in provenance_paths
+    }
+    pending: list[str] = []
+    fingerprints: dict = {}
+    if stage == "applied":
+        validated = _validate_active_receipt(record, task)
+        if receipt is not None and validated != receipt:
+            raise MaintenanceError("active maintenance receipt changed during refresh")
+        paths = upgrade.receipt_paths(record.path, validated)
+        pending = upgrade.pending_paths(record.path)
+        fingerprints = {
+            path: upgrade.file_fingerprint(record.path, path) for path in paths
+        }
+        actual_authority = upgrade.validate_authority(record.path, validated)
+        if active is None or authorities.get(str(actual_authority)) is None:
+            raise MaintenanceError("applied maintenance authority is incomplete")
+        if identity["Base revision"] != validated.get("authority_head"):
+            raise MaintenanceError("applied maintenance receipt does not match Task Base revision")
+    elif stage == "pristine":
+        if (
+            active is not None
+            or any(value is not None for value in authorities.values())
+            or any(value is not None for value in provenances.values())
+        ):
+            raise MaintenanceError("pristine refresh rejects maintenance receipt or authority state")
+        base = identity["Base revision"]
+        head = _git_refresh_value(record, "rev-parse", "--verify", "HEAD^{commit}").strip()
+        if not base or head != base or _git_refresh_value(
+            record, "status", "--porcelain=v1", "--untracked-files=all"
+        ):
+            raise MaintenanceError("pristine refresh requires clean Task Base content")
+    else:  # pragma: no cover - internal callers provide the two allowed stages
+        raise MaintenanceError(f"unsupported Task Contract refresh stage: {stage}")
+    return {
+        "record": fresh,
+        "identity": identity,
+        "status": "initialized",
+        "head": _git_refresh_value(record, "rev-parse", "--verify", "HEAD^{commit}").strip(),
+        "head_tree": _git_refresh_value(record, "rev-parse", "HEAD^{tree}").strip(),
+        "branch_head": _git_refresh_value(
+            record, "rev-parse", "--verify", f"refs/heads/{record.branch}^{{commit}}"
+        ).strip(),
+        "refs": _git_refresh_value(record, "show-ref"),
+        "index": _refresh_index_bytes(record),
+        "index_diff": _git_refresh_value(record, "diff", "--cached", "--binary", "--no-ext-diff"),
+        "worktree_diff": _git_refresh_value(record, "diff", "--binary", "--no-ext-diff"),
+        "status_porcelain": _git_refresh_value(
+            record, "status", "--porcelain=v1", "--untracked-files=all"
+        ),
+        "work_units": work_units,
+        "receipt": active,
+        "authorities": authorities,
+        "provenances": provenances,
+        "pending_paths": pending,
+        "path_fingerprints": fingerprints,
+    }
+
+
+def _refresh_eligibility(
+    root_path: Path, task: str
+) -> tuple[lifecycle.WorktreeRecord, dict, str, dict | None, dict]:
+    record, contract = _stored_contract(root_path, task)
+    if lifecycle.state_status(lifecycle.state_path(record.path)) != "initialized":
+        raise MaintenanceError("Task Contract refresh requires initialized Task State")
+    if os.path.lexists(upgrade.consumed_receipt_path(record.path)):
+        raise MaintenanceError("Task Contract refresh rejects committed-or-later maintenance")
+    active = upgrade.receipt_path(record.path)
+    receipt = _validate_active_receipt(record, task) if active.exists() else None
+    stage = "applied" if receipt is not None else "pristine"
+    snapshot = _refresh_protected_snapshot(record, task, stage, receipt)
+    return record, contract, stage, receipt, snapshot
+
+
+def _require_exact_refresh_target(
+    root_path: Path, record: lifecycle.WorktreeRecord
+) -> None:
+    current = lifecycle.current_worktree(root_path)
+    if root_path.resolve() != record.path or current.path != record.path:
+        raise MaintenanceError(
+            "Task Contract refresh target must be the exact registered Task worktree"
+        )
+
+
+def maintenance_contract_refresh_inspect(
+    root_path: Path,
+    task: str,
+    expected_old_digest: str,
+    expected_new_digest: str,
+    *,
+    runner=None,
+) -> dict:
+    record, _, stage, _, before = _refresh_eligibility(root_path, task)
+    _require_exact_refresh_target(root_path, record)
+    try:
+        result = task_contract.inspect_task_contract_refresh(
+            record.path,
+            task,
+            expected_old_digest,
+            expected_new_digest,
+            runner=runner,
+        )
+    except task_contract.ContractError as exc:
+        raise MaintenanceError(str(exc)) from exc
+    after = _refresh_protected_snapshot(record, task, stage, None)
+    if after != before:
+        raise MaintenanceError("protected maintenance state changed during refresh inspection")
+    return {**result, "mode": "maintenance", "stage": stage}
+
+
+def maintenance_contract_refresh(
+    root_path: Path,
+    task: str,
+    expected_old_digest: str,
+    expected_new_digest: str,
+    *,
+    runner=None,
+    validate_external: Callable[[], None] | None = None,
+) -> dict:
+    record = lifecycle.worktree_for_task(root_path, task)
+    _require_exact_refresh_target(root_path, record)
+    try:
+        with upgrade.private_state.mutation_lock(record.path, admin=True):
+            locked_record, _, stage, receipt, before = _refresh_eligibility(
+                root_path, task
+            )
+            if locked_record != record:
+                raise MaintenanceError(
+                    "maintenance Task identity changed before Task Contract refresh"
+                )
+
+            def unchanged() -> None:
+                if validate_external is not None:
+                    validate_external()
+                current = _refresh_protected_snapshot(record, task, stage, receipt)
+                if current != before:
+                    raise MaintenanceError(
+                        "protected maintenance state changed during Task Contract refresh"
+                    )
+
+            result = task_contract.refresh_task_contract(
+                record.path,
+                task,
+                expected_old_digest,
+                expected_new_digest,
+                runner=runner,
+                validate_before_mutation=unchanged,
+                validate_after_mutation=unchanged,
+            )
+    except task_contract.ContractError as exc:
+        raise MaintenanceError(str(exc)) from exc
+    except upgrade.private_state.GitPrivateStateError as exc:
+        raise MaintenanceError(str(exc)) from exc
+    return {**result, "mode": "maintenance", "stage": stage}
 
 
 def _completed_role(
@@ -452,9 +789,9 @@ def maintenance_review_record(
     receipt = _validate_consumed_receipt(record, task)
     subject = _review_subject(receipt)
     objective = _review_objective(task, role, subject)
-    with lifecycle.work_units_lock(record):
+    with lifecycle.work_units_lock(record) as directory_fd:
         lifecycle.assert_task_identity(record, task)
-        value = lifecycle.read_work_units(record, task)
+        value = lifecycle.read_work_units(record, task, directory_fd=directory_fd)
         for identifier, unit in value.get("units", {}).items():
             if (
                 isinstance(unit, dict)
@@ -721,6 +1058,8 @@ def _merged_pr(
     title: str,
     body: str,
 ) -> dict:
+    if not isinstance(pr_number, int) or isinstance(pr_number, bool) or pr_number < 1:
+        raise MaintenanceError("maintenance pull request number is invalid")
     details = agent_core.pr_details(record.path, str(pr_number))
     expected = {
         "headRefName": record.branch,
@@ -733,15 +1072,19 @@ def _merged_pr(
     mismatches = [
         name for name, wanted in expected.items() if details.get(name) != wanted
     ]
+    number = details.get("number")
+    if not isinstance(number, int) or isinstance(number, bool) or number != pr_number:
+        mismatches.append("number")
+    if details.get("isCrossRepository") is not False:
+        mismatches.append("isCrossRepository")
     if not publication.canonical_pr_body_matches(body, details.get("body")):
         mismatches.append("body")
     merge = details.get("mergeCommit")
     merge_oid = merge.get("oid") if isinstance(merge, dict) else None
     if (
         mismatches
-        or details.get("number") != pr_number
         or not isinstance(merge_oid, str)
-        or not re.fullmatch(r"[0-9a-fA-F]{40,64}", merge_oid)
+        or lifecycle.OID_RE.fullmatch(merge_oid) is None
     ):
         raise MaintenanceError(
             "merged maintenance pull request evidence is invalid: "
@@ -752,12 +1095,83 @@ def _merged_pr(
     return {**details, "mergeCommitOid": merge_oid.lower()}
 
 
+# These files carry the canonical post-merge maintenance authority. Snapshot
+# them with the Task State lock *before* entering the terminal critical section;
+# compare through its existing directory FD at commit time. Never re-enter
+# contract_state_lock while work_units_lock is held.
+_TERMINAL_EVIDENCE_FILES = (
+    "task.md",
+    "contract.json",
+    "issue.json",
+    "work-units.json",
+    "verification.json",
+    "automation-maintenance.consumed.json",
+)
+
+
+def _terminal_evidence_snapshot(record: lifecycle.WorktreeRecord) -> dict[str, bytes]:
+    try:
+        with lifecycle.work_units_lock(record) as directory_fd:
+            task_contract._assert_state_dir_binding(record.path, directory_fd)
+            values = {
+                name: task_contract._read_state_file(directory_fd, name)
+                for name in _TERMINAL_EVIDENCE_FILES
+            }
+            if any(value is None for value in values.values()):
+                raise MaintenanceError("maintenance terminal evidence file is missing")
+            return {name: value for name, value in values.items() if value is not None}
+    except (lifecycle.LifecycleError, OSError) as exc:
+        raise MaintenanceError("maintenance terminal evidence is unavailable or unsafe") from exc
+
+
+def _require_terminal_snapshot_unchanged(
+    record: lifecycle.WorktreeRecord,
+    expected: dict[str, bytes],
+    directory_fd: int,
+) -> None:
+    """CAS immutable evidence using the caller's already-acquired Task lock."""
+    try:
+        task_contract._assert_state_dir_binding(record.path, directory_fd)
+        for name in _TERMINAL_EVIDENCE_FILES:
+            if task_contract._read_state_file(directory_fd, name) != expected[name]:
+                raise MaintenanceError(
+                    "maintenance terminal evidence changed before state transition: " + name
+                )
+    except (lifecycle.LifecycleError, OSError) as exc:
+        raise MaintenanceError("maintenance terminal evidence is unavailable or unsafe") from exc
+
+
+
+def _require_committed_task_head(record: lifecycle.WorktreeRecord, expected_commit: str) -> None:
+    """Require the published Task revision even with terminal ref locks held.
+
+    A .lock file blocks cooperating Git writers but does not prove the actual
+    referenced OID. Read the exact Task ref and the worktree HEAD under fence.
+    """
+    if (
+        not isinstance(expected_commit, str)
+        or lifecycle.OID_RE.fullmatch(expected_commit) is None
+        or record.head != expected_commit
+        or not isinstance(record.branch, str)
+    ):
+        raise MaintenanceError("maintenance Task HEAD no longer matches published commit")
+    try:
+        branch_head = lifecycle.git(
+            "rev-parse", "--verify", f"refs/heads/{record.branch}", cwd=record.path
+        )
+        worktree_head = lifecycle.git("rev-parse", "--verify", "HEAD", cwd=record.path)
+    except lifecycle.LifecycleError as exc:
+        raise MaintenanceError("maintenance Task HEAD could not be verified") from exc
+    if branch_head != expected_commit or worktree_head != expected_commit:
+        raise MaintenanceError("maintenance Task HEAD no longer matches published commit")
+
+
 def _mark_maintenance_merged(
     record: lifecycle.WorktreeRecord,
     task: str,
     *,
     publication_line: str | None = None,
-    validate_before_write: Callable[[], None] | None = None,
+    validate_before_write: Callable[[int], None] | None = None,
     default_branch: str | None = None,
     default_revision: str | None = None,
 ) -> str:
@@ -770,7 +1184,7 @@ def _mark_maintenance_merged(
     """
     lifecycle.validate_task(task)
     lifecycle.require_resolved_contract(record, task)
-    with lifecycle.work_units_lock(record):
+    with lifecycle.work_units_lock(record) as directory_fd:
         lifecycle.assert_task_identity(record, task)
         with _terminal_ref_locks(
             record,
@@ -778,7 +1192,9 @@ def _mark_maintenance_merged(
             default_revision=default_revision,
         ):
             if validate_before_write is not None:
-                validate_before_write()
+                # The callback must use this already-locked directory FD. A
+                # second contract_state_lock() call would self-deadlock.
+                validate_before_write(directory_fd)
             path = lifecycle.state_path(record.path)
             previous = lifecycle.state_status(path)
             if previous == "merged":
@@ -801,29 +1217,10 @@ def _mark_maintenance_merged(
 
 
 def _safe_ref_parent(common: Path, branch: str) -> Path:
-    refs = common / "refs"
-    heads = refs / "heads"
-    for directory in (common, refs, heads):
-        try:
-            metadata = directory.lstat()
-        except OSError as exc:
-            raise MaintenanceError("maintenance ref directory is unavailable") from exc
-        if not stat.S_ISDIR(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
-            raise MaintenanceError("maintenance ref directory is unsafe")
-    current = heads
-    for part in branch.split("/")[:-1]:
-        current = current / part
-        try:
-            current.mkdir(mode=0o700)
-        except FileExistsError:
-            pass
-        try:
-            metadata = current.lstat()
-        except OSError as exc:
-            raise MaintenanceError("maintenance ref directory is unavailable") from exc
-        if not stat.S_ISDIR(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
-            raise MaintenanceError("maintenance ref directory is unsafe")
-    return current
+    try:
+        return lifecycle._safe_ref_parent(common, branch)
+    except lifecycle.LifecycleError as exc:
+        raise MaintenanceError(str(exc).replace("terminal", "maintenance", 1)) from exc
 
 
 @contextmanager
@@ -833,65 +1230,15 @@ def _terminal_ref_locks(
     default_branch: str | None,
     default_revision: str | None,
 ):
-    """Hold Git's exact Task/default ref locks through terminal state commit."""
-    branch = record.branch
-    if branch is None or record.head is None:
-        raise MaintenanceError("maintenance Task ref identity is incomplete")
-    refs = [(branch, record.head)]
-    if (default_branch is None) != (default_revision is None):
-        raise MaintenanceError("maintenance default ref identity is incomplete")
-    if default_branch is not None and default_revision is not None:
-        refs.append((default_branch, default_revision))
-    if len({name for name, _ in refs}) != len(refs):
-        raise MaintenanceError("maintenance Task and default refs must be distinct")
-    common = lifecycle.common_git_dir(record.path)
-    acquired: list[tuple[int, Path, os.stat_result]] = []
     try:
-        for name, revision in sorted(refs):
-            lifecycle.validate_branch_name(name)
-            parent = _safe_ref_parent(common, name)
-            lock = parent / (name.rsplit("/", 1)[-1] + ".lock")
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-            if hasattr(os, "O_NOFOLLOW"):
-                flags |= os.O_NOFOLLOW
-            try:
-                descriptor = os.open(lock, flags, 0o600)
-            except OSError as exc:
-                raise MaintenanceError(
-                    "maintenance refs are concurrently locked or unavailable"
-                ) from exc
-            try:
-                os.write(descriptor, (revision + "\n").encode("ascii", "strict"))
-                os.fsync(descriptor)
-                acquired.append((descriptor, lock, os.fstat(descriptor)))
-            except Exception:
-                os.close(descriptor)
-                lock.unlink(missing_ok=True)
-                raise
-        yield
-    finally:
-        cleanup_error: MaintenanceError | None = None
-        for descriptor, lock, locked in reversed(acquired):
-            os.close(descriptor)
-            try:
-                current = lock.lstat()
-            except OSError as exc:
-                cleanup_error = MaintenanceError(
-                    "maintenance ref lock changed unexpectedly"
-                )
-                cleanup_error.__cause__ = exc
-                continue
-            if not stat.S_ISREG(current.st_mode) or (current.st_dev, current.st_ino) != (
-                locked.st_dev,
-                locked.st_ino,
-            ):
-                cleanup_error = MaintenanceError(
-                    "maintenance ref lock changed unexpectedly"
-                )
-                continue
-            lock.unlink()
-        if cleanup_error is not None:
-            raise cleanup_error
+        with lifecycle.terminal_ref_locks(
+            record,
+            default_branch=default_branch,
+            default_revision=default_revision,
+        ):
+            yield
+    except lifecycle.LifecycleError as exc:
+        raise MaintenanceError(str(exc).replace("terminal", "maintenance", 1)) from exc
 
 
 def _publication_section(text: str) -> list[str] | None:
@@ -941,9 +1288,15 @@ def _add_finalized_publication(text: str, publication_line: str) -> str:
     return text.rstrip("\n") + "\n\n## Evidence\n\n" + replacement + "\n"
 
 
-def maintenance_finalize(root_path: Path, task: str, pr_number: int) -> dict:
+def maintenance_finalize(
+    root_path: Path, task: str, pr_number: int, *, issue_runner=None
+) -> dict:
     lifecycle.require_main_worktree(root_path)
     record, contract = _stored_contract(root_path, task)
+    _require_live_maintenance_contract(record, task, contract, runner=issue_runner)
+    # Freeze the evidence *before* any validation. A concurrent failed
+    # agent::verify may overwrite its receipt between validation and CAS.
+    terminal_snapshot = _terminal_evidence_snapshot(record)
     receipt = _validate_consumed_receipt(record, task)
     commit = receipt["commit_sha"]
     publication_evidence = _publication_evidence(record, task, receipt)
@@ -984,26 +1337,28 @@ def maintenance_finalize(root_path: Path, task: str, pr_number: int) -> dict:
         "finalization finalized"
     )
 
-    def validate_terminal_evidence() -> None:
+    # Before entering terminal locks, re-read live Issue authority; PR merges
+    # may close the Issue, but no other contracted field may drift.
+    _require_live_maintenance_contract(record, task, contract, runner=issue_runner)
+    # Detect changes made while the independent GitHub/source verification ran.
+    # Never adopt a freshly replaced (possibly failed) verification receipt.
+    if _terminal_evidence_snapshot(record) != terminal_snapshot:
+        raise MaintenanceError("maintenance terminal evidence changed during finalization")
+
+    def validate_terminal_evidence(directory_fd: int) -> None:
         lifecycle.require_synchronized_default_branch_revision(
             root_path, sync["branch"], sync["revision"]
         )
+        lifecycle.assert_task_identity(record, task)
+        _require_committed_task_head(record, commit)
+        # This reader performs only local Git/receipt/fingerprint/cleanliness
+        # checks; it does not acquire the Task State lock or reconstruct
+        # publication metadata. Run it under the existing terminal locks to
+        # reject tracked/untracked Task worktree drift just before the CAS.
         terminal_receipt = _validate_consumed_receipt(record, task)
         if terminal_receipt != receipt_after:
-            raise MaintenanceError(
-                "maintenance receipt changed before terminal transition"
-            )
-        if _publication_evidence(record, task, terminal_receipt) != publication_evidence:
-            raise MaintenanceError(
-                "maintenance publication reconstruction changed before terminal transition"
-            )
-        terminal_pr = _merged_pr(
-            root_path, record, contract["repository"], pr_number, commit, title, body
-        )
-        if terminal_pr["mergeCommitOid"] != merge_oid:
-            raise MaintenanceError(
-                "maintenance pull request merge evidence changed before terminal transition"
-            )
+            raise MaintenanceError("maintenance receipt changed before terminal transition")
+        _require_terminal_snapshot_unchanged(record, terminal_snapshot, directory_fd)
 
     result = _mark_maintenance_merged(
         record,
@@ -1033,6 +1388,14 @@ def parser() -> argparse.ArgumentParser:
     sub = value.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check")
     check.add_argument("task")
+    refresh_inspect = sub.add_parser("contract-refresh-inspect")
+    refresh_inspect.add_argument("task")
+    refresh_inspect.add_argument("expected_old_digest")
+    refresh_inspect.add_argument("expected_new_digest")
+    refresh = sub.add_parser("contract-refresh")
+    refresh.add_argument("task")
+    refresh.add_argument("expected_old_digest")
+    refresh.add_argument("expected_new_digest")
     create = sub.add_parser("pr-create")
     create.add_argument("task")
     review = sub.add_parser("review-record")
@@ -1051,6 +1414,20 @@ def main() -> int:
         root_path = root()
         if args.command == "check":
             result = maintenance_check(root_path, args.task)
+        elif args.command == "contract-refresh-inspect":
+            result = maintenance_contract_refresh_inspect(
+                root_path,
+                args.task,
+                args.expected_old_digest,
+                args.expected_new_digest,
+            )
+        elif args.command == "contract-refresh":
+            result = maintenance_contract_refresh(
+                root_path,
+                args.task,
+                args.expected_old_digest,
+                args.expected_new_digest,
+            )
         elif args.command == "pr-create":
             result = maintenance_pr_create(root_path, args.task)
         elif args.command == "review-record":

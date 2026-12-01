@@ -1,7 +1,6 @@
 ---
 description: Read-only security-boundary and attack-path reviewer
 mode: subagent
-model: openai/gpt-5.6-terra
 permission:
   edit: deny
   task: deny

@@ -2,7 +2,6 @@
 description: Owns one Automation Maintenance Task through guarded upgrade, review, commit, push, and Draft PR publication
 mode: subagent
 hidden: true
-model: openai/gpt-5.6-sol
 permission:
   question: allow
   task:
@@ -15,6 +14,8 @@ permission:
     "just project::doctor": allow
     "just project::check": allow
     "just automation::maintenance-check *": allow
+    "just automation::maintenance-contract-refresh-inspect *": allow
+    "just automation::maintenance-contract-refresh *": deny
     "just automation::check-update *": allow
     "just automation::upgrade *": ask
     "just automation::commit *": allow

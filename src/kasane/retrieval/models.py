@@ -59,6 +59,10 @@ class RetrievalDiagnostics:
     semantic_records_seen: int = 0
     semantic_records_truncated: int = 0
     semantic_record_cap: int | None = None
+    # Selected records' counter-conditions that name a context key the caller
+    # did not send (such a counter-condition cannot match; see #42/#56).
+    unsent_counter_condition_count: int = 0
+    unsent_counter_record_count: int = 0
 
 
 @dataclass(frozen=True)

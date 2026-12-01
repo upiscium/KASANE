@@ -1,7 +1,6 @@
 ---
 description: Bounded implementation worker for one Work Unit
 mode: subagent
-model: openai/gpt-5.6-luna
 permission:
   task: deny
   question: deny
