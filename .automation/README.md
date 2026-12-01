@@ -18,6 +18,22 @@ integration head-SHA checkpoints, disposable Task State templates, and common
 safety policy. Repository-local OpenCode agents and permissions are added by the
 separate OpenCode configuration work.
 
+Bounded Task-local filesystem deletion is exposed only through
+`just agent::local-delete <relative-target> [recursive]`. The operation requires
+the exact current initialized Task worktree in the `implementing` state and
+uses descriptor-anchored, no-follow validation with Linux mount-identity
+pinning. It acquires the canonical Task State `work-units.lock` before the
+authoritative identity/contract/state revalidation and holds that lock through
+root binding, complete preflight, and recursive mutation, so lifecycle
+transitions cannot race the delete. Raw `rm` and `rmdir` remain denied at every
+Agent Core permission surface. Publication, verification, review,
+integration-pending, and terminal states fail closed; corrections must use the
+canonical lifecycle transition back to `implementing` first. Mount identity is
+fail-closed when unavailable, so same-filesystem bind mounts cannot cross the
+worktree boundary. As with the other Agent Core local-filesystem guards,
+hostile processes replacing pathnames as the same effective user are outside
+this trust boundary.
+
 ## Post-merge finalization
 
 Task Orchestrators stop at `integration-pending`. After the Main Orchestrator or
@@ -219,12 +235,13 @@ Known records are copied byte for byte with durable no-overwrite publication,
 all conflicts are rejected before migration mutation, and legacy records are
 removed only after every canonical destination is mode-, owner-, and
 content-equivalent. The legacy cleanup-lock inode is acquired nonblocking and
-hard-linked into the canonical cleanup-lock path before its legacy name is
-removed. Existing waiters therefore remain fenced on the same inode. A
-contended legacy lock, or distinct legacy and canonical lock inodes, reports a
-precise `BLOCKED` condition rather than claiming migration success. Successful
-cutover removes the legacy lock last and then removes the empty `opencode/`
-directory, leaving the path available to OpenCode.
+hard-linked into the canonical cleanup-lock path before migration continues.
+The legacy lock name remains as a hard-link alias after cutover, so existing
+waiters and late legacy callers remain fenced on the same inode. A contended
+legacy lock, a lock identity change, or distinct legacy and canonical lock
+inodes reports a precise `BLOCKED` condition rather than claiming migration
+success. The legacy state records and subdirectories are removed, while the
+reserved cleanup-lock alias keeps `opencode/` present for future fencing.
 
 Canonical reads and writes validate the actual descriptor chain. The opened Git
 administrative boundary must be owned by the effective user and must not be

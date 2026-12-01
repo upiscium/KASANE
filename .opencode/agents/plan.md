@@ -1,7 +1,6 @@
 ---
 description: Repository-local read-only planning agent
 mode: primary
-model: openai/gpt-5.6-sol
 permission:
   edit: deny
   question: allow

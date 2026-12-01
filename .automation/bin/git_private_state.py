@@ -1,7 +1,7 @@
 """Owned, fail-closed storage for Agent Core's Git-private runtime state."""
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 import fcntl
 import hashlib
@@ -19,10 +19,16 @@ LEGACY_NAMESPACE = "opencode"
 TASK_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PR_RE = re.compile(r"[1-9][0-9]*")
 HASH_RE = re.compile(r"[0-9a-f]{64}")
-OID_RE = re.compile(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")
+OID_RE = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 REPOSITORY_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHARED_DIRS = ("cleanup", "integration", "discard-pristine", "automation-maintenance")
-FIXED_AUTHORITY_FILES = {"authority.json", "source-recovery-proof.json"}
+FIXED_AUTHORITY_FILES = {
+    "authority.json",
+    "post-merge-publication-recovery.json",
+    "source-recovery-proof.json",
+    "publication-recovery.json",
+    "lost-ignored-task-state.json",
+}
 LOCK_FILES = {"cleanup.lock", "migration.lock"}
 TEMP_RE = re.compile(r"\.(?:migrate|record)\.[0-9]+\.[0-9a-f]{16}")
 _GIT_EXECUTABLE = "git"
@@ -96,6 +102,21 @@ def common_state(root: Path) -> Path:
 
 def admin_maintenance(root: Path) -> Path:
     return admin_git_dir(root) / NAMESPACE / "automation-maintenance"
+
+
+def publication_recovery_receipt(root: Path) -> Path:
+    """Return the protected receipt path in this worktree's Git admin dir."""
+    return admin_maintenance(root) / "publication-recovery.json"
+
+
+def post_merge_publication_recovery_receipt(root: Path) -> Path:
+    """Return the protected post-merge receipt for this worktree."""
+    return admin_maintenance(root) / "post-merge-publication-recovery.json"
+
+
+def lost_ignored_task_state_receipt(root: Path) -> Path:
+    """Return the protected lost-Task-State receipt for this worktree."""
+    return admin_maintenance(root) / "lost-ignored-task-state.json"
 
 
 def cleanup_receipt(root: Path, task: str) -> Path:
@@ -451,6 +472,10 @@ def _valid_oid(value: object) -> bool:
     return isinstance(value, str) and OID_RE.fullmatch(value) is not None
 
 
+def _valid_schema_version(value: object, expected: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value == expected
+
+
 def _valid_digest(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
@@ -501,12 +526,21 @@ def _valid_authority_fields(value: dict) -> bool:
 
 def _valid_cleanup_evidence(value: dict, status: str, local_head: str) -> bool:
     if status == "merged":
-        return (set(value) == {"repository", "pr", "published_head", "upstream"}
-                and _valid_repository(value.get("repository"))
-                and isinstance(value.get("pr"), int) and not isinstance(value.get("pr"), bool)
-                and value["pr"] > 0 and _valid_oid(value.get("published_head"))
-                and value.get("published_head").casefold() == local_head.casefold()
-                and value.get("upstream") in {"live", "deleted"})
+        return (
+            set(value)
+            in (
+                {"repository", "pr", "published_head", "upstream"},
+                {"repository", "pr", "published_head", "base_revision", "upstream"},
+            )
+            and _valid_repository(value.get("repository"))
+            and isinstance(value.get("pr"), int)
+            and not isinstance(value.get("pr"), bool)
+            and value["pr"] > 0
+            and _valid_oid(value.get("published_head"))
+            and value.get("published_head").casefold() == local_head.casefold()
+            and ("base_revision" not in value or _valid_oid(value.get("base_revision")))
+            and value.get("upstream") in {"live", "deleted"}
+        )
     return (set(value) == {"repository", "upstream", "base_revision"}
             and _valid_repository(value.get("repository"))
             and value.get("upstream") == "cancelled-safe"
@@ -564,6 +598,41 @@ def _validate_authority_topology(path: Path, content: bytes, layout: Topology) -
     return admin
 
 
+def _validate_publication_recovery_topology(
+    path: Path, value: dict, layout: Topology
+) -> Path:
+    """Bind a publication recovery receipt to its exact worktree and HEAD."""
+    admin = _validate_authority_topology(path, json.dumps(value).encode(), layout)
+    worktree = Path(value["worktree"])
+    try:
+        result = subprocess.run(
+            [_GIT_EXECUTABLE, "-C", str(worktree), "rev-parse", "--verify", "HEAD"],
+            text=True,
+            capture_output=True,
+            check=False,
+            env={
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("GIT_")
+            } | {
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_OPTIONAL_LOCKS": "0",
+                "GIT_TERMINAL_PROMPT": "0",
+            },
+        )
+        actual_head = result.stdout.strip()
+    except OSError as exc:
+        raise GitPrivateStateError(
+            f"publication recovery worktree HEAD is unreadable: {path}"
+        ) from exc
+    if result.returncode != 0 or not _valid_oid(actual_head):
+        raise GitPrivateStateError(f"publication recovery worktree HEAD is unreadable: {path}")
+    if value["head"] != actual_head:
+        raise GitPrivateStateError(f"publication recovery HEAD does not match worktree: {path}")
+    return admin
+
+
 def _validate_legacy_content(path: Path, content: bytes) -> None:
     directory = path.parent.name
     name = path.name
@@ -581,7 +650,7 @@ def _validate_legacy_content(path: Path, content: bytes) -> None:
         required = {"schema_version", "task", "status", "worktree", "branch", "local_head", "evidence"}
         valid = (
             set(value) == required
-            and value.get("schema_version") == 1
+            and _valid_schema_version(value.get("schema_version"), 1)
             and value.get("task") == name[:-5]
             and value.get("status") in {"merged", "cancelled"}
             and _valid_branch_worktree(value.get("branch"), value.get("task"), value.get("worktree"))
@@ -596,7 +665,7 @@ def _validate_legacy_content(path: Path, content: bytes) -> None:
         }
         valid = (
             set(value) == required
-            and value.get("schema_version") == 1
+            and _valid_schema_version(value.get("schema_version"), 1)
             and value.get("operation") == "discard-pristine"
             and value.get("task") == name[:-5]
             and value.get("status") == "initialized"
@@ -607,6 +676,105 @@ def _validate_legacy_content(path: Path, content: bytes) -> None:
             and _valid_oid(value.get("local_head"))
             and value.get("local_head").casefold() == value.get("base_revision").casefold()
         )
+    elif name == "publication-recovery.json":
+        required = {
+            "schema_version", "kind", "repository", "task_id", "worktree", "branch",
+            "head", "base_branch", "base_revision", "pr_number",
+            "blocked_state_sha256", "publication_ready_state_sha256",
+            "draft_pr_created_state_sha256", "work_units_sha256", "verification_sha256",
+            "contract_sha256", "issue_sha256",
+        }
+        valid = (
+            set(value) == required
+            and _valid_schema_version(value.get("schema_version"), 1)
+            and value.get("kind") == "blocked-publication-recovery"
+            and _valid_repository(value.get("repository"))
+            and _valid_task_id(value.get("task_id"))
+            and _valid_absolute_path(value.get("worktree"))
+            and _valid_task_branch(value.get("branch"), value.get("task_id"))
+            and _valid_oid(value.get("head"))
+            and _valid_nonempty(value.get("base_branch"))
+            and _valid_oid(value.get("base_revision"))
+            and isinstance(value.get("pr_number"), int)
+            and not isinstance(value.get("pr_number"), bool)
+            and value.get("pr_number") > 0
+            and all(_valid_digest(value.get(field)) for field in (
+                "blocked_state_sha256", "publication_ready_state_sha256",
+                "draft_pr_created_state_sha256", "work_units_sha256",
+                "verification_sha256", "contract_sha256",
+            ))
+            and (value.get("issue_sha256") is None or _valid_digest(value.get("issue_sha256")))
+        )
+    elif name == "post-merge-publication-recovery.json":
+        required = {
+            "schema_version", "kind", "repository", "task_id", "worktree", "branch",
+            "head", "tree", "base_branch", "base_revision", "pr_number", "merge_commit",
+            "default_revision", "draft_pr_created_state_sha256",
+            "integration_pending_state_sha256", "work_units_sha256", "verification_sha256",
+            "contract_sha256", "issue_sha256", "title_sha256", "body_sha256",
+            "implementation_source", "implementation_revision",
+        }
+        valid = (
+            set(value) == required
+            and _valid_schema_version(value.get("schema_version"), 1)
+            and value.get("kind") == "post-merge-publication-recovery"
+            and _valid_repository(value.get("repository"))
+            and _valid_task_id(value.get("task_id"))
+            and _valid_absolute_path(value.get("worktree"))
+            and _valid_task_branch(value.get("branch"), value.get("task_id"))
+            and all(_valid_oid(value.get(field)) for field in (
+                "head", "tree", "base_revision", "merge_commit", "default_revision",
+                "implementation_revision",
+            ))
+            and _valid_nonempty(value.get("base_branch"))
+            and isinstance(value.get("pr_number"), int)
+            and not isinstance(value.get("pr_number"), bool)
+            and value.get("pr_number") > 0
+            and all(_valid_digest(value.get(field)) for field in (
+                "draft_pr_created_state_sha256", "integration_pending_state_sha256",
+                "work_units_sha256", "verification_sha256", "contract_sha256",
+                "title_sha256", "body_sha256",
+            ))
+            and (value.get("issue_sha256") is None or _valid_digest(value.get("issue_sha256")))
+            and _valid_absolute_path(value.get("implementation_source"))
+        )
+    elif name == "lost-ignored-task-state.json":
+        required = {
+            "schema_version", "kind", "repository", "task_id", "worktree", "branch",
+            "head", "tree", "base_branch", "base_revision", "default_revision",
+            "remote_branch_head", "pr_number", "pr_state", "pr_draft", "pr_head_ref",
+            "pr_head_oid", "pr_base_ref", "pr_base_oid", "issue_sha256",
+            "implementation_source", "implementation_revision", "reconstructed_file_sha256",
+        }
+        reconstructed = value.get("reconstructed_file_sha256")
+        valid = (
+            set(value) == required
+            and _valid_schema_version(value.get("schema_version"), 1)
+            and value.get("kind") == "lost-ignored-task-state"
+            and _valid_repository(value.get("repository"))
+            and _valid_task_id(value.get("task_id"))
+            and _valid_absolute_path(value.get("worktree"))
+            and _valid_task_branch(value.get("branch"), value.get("task_id"))
+            and all(_valid_oid(value.get(field)) for field in (
+                "head", "tree", "base_revision", "default_revision", "remote_branch_head",
+                "pr_head_oid", "pr_base_oid", "implementation_revision",
+            ))
+            and _valid_nonempty(value.get("base_branch"))
+            and isinstance(value.get("pr_number"), int)
+            and not isinstance(value.get("pr_number"), bool)
+            and value.get("pr_number") > 0
+            and value.get("pr_state") == "OPEN"
+            and value.get("pr_draft") is True
+            and _valid_nonempty(value.get("pr_head_ref"))
+            and _valid_nonempty(value.get("pr_base_ref"))
+            and _valid_digest(value.get("issue_sha256"))
+            and _valid_absolute_path(value.get("implementation_source"))
+            and isinstance(reconstructed, dict)
+            and set(reconstructed) == {"task.md", "issue.json", "contract.json"}
+            and all(_valid_digest(reconstructed.get(field)) for field in (
+                "task.md", "issue.json", "contract.json",
+            ))
+        )
     elif name == "source-recovery-proof.json":
         required = {
             "schema_version", "kind", "task_id", "branch", "worktree", "authority_head",
@@ -616,7 +784,7 @@ def _validate_legacy_content(path: Path, content: bytes) -> None:
         }
         valid = (
             set(value) == required
-            and value.get("schema_version") == 1
+            and _valid_schema_version(value.get("schema_version"), 1)
             and value.get("kind") == "source-recovery-proof"
             and _valid_authority_fields(value)
             and _valid_oid(value.get("authority_head"))
@@ -632,9 +800,10 @@ def _validate_legacy_content(path: Path, content: bytes) -> None:
         standard = {"schema_version", "task_id", "branch", "worktree", "authority_nonce", "receipt_sha256"}
         bridge = standard | {"kind", "proof_sha256"}
         valid = (
-            (set(value) == standard and value.get("schema_version") == 1
+            (_valid_schema_version(value.get("schema_version"), 1)
+             and set(value) == standard
              and _valid_authority_fields(value))
-            or (set(value) == bridge and value.get("schema_version") == 2
+            or (set(value) == bridge and _valid_schema_version(value.get("schema_version"), 2)
                 and value.get("kind") == "source-recovery-bridge"
                 and _valid_authority_fields(value)
                 and _valid_digest(value.get("proof_sha256")))
@@ -685,7 +854,12 @@ def _scan_shared_legacy(layout: Topology) -> tuple[list[tuple[Path, Path]], Path
                 content = read_bytes(child)
                 _validate_legacy_content(child, content)
                 _validate_authority_filename(child, content)
-                authority_admin = _validate_authority_topology(child, content, layout)
+                authority_value = _legacy_json(content, child)
+                authority_admin = (
+                    _validate_publication_recovery_topology(child, authority_value, layout)
+                    if child.name in {"publication-recovery.json", "post-merge-publication-recovery.json"}
+                    else _validate_authority_topology(child, content, layout)
+                )
             if child.name in FIXED_AUTHORITY_FILES:
                 if authority_admin not in {layout.common, layout.admin}:
                     raise GitPrivateStateError(
@@ -707,6 +881,7 @@ def _scan_admin_legacy(layout: Topology) -> list[tuple[Path, Path]]:
     kind = _namespace_kind(root, foreign_regular=True)
     if kind != "directory":
         return []
+    _require_legacy_dir(root, "legacy private-state directory")
     entries = list(root.iterdir())
     if any(entry.name != "automation-maintenance" for entry in entries):
         unknown = next(entry for entry in entries if entry.name != "automation-maintenance")
@@ -723,7 +898,13 @@ def _scan_admin_legacy(layout: Topology) -> list[tuple[Path, Path]]:
         content = read_bytes(child)
         _validate_legacy_content(child, content)
         _validate_authority_filename(child, content)
-        if _validate_authority_topology(child, content, layout) != layout.admin:
+        authority_value = _legacy_json(content, child)
+        owner = (
+            _validate_publication_recovery_topology(child, authority_value, layout)
+            if child.name in {"publication-recovery.json", "post-merge-publication-recovery.json"}
+            else _validate_authority_topology(child, content, layout)
+        )
+        if owner != layout.admin:
             raise GitPrivateStateError(f"fixed authority is outside its worktree admin: {child}")
         pairs.append((child, layout.admin / NAMESPACE / "automation-maintenance" / child.name))
     _validate_legacy_relations(
@@ -826,7 +1007,12 @@ def _validate_canonical(
                 _validate_legacy_content(child, content)
                 _validate_authority_filename(child, content)
                 if entry.name == "automation-maintenance":
-                    authority_admin = _validate_authority_topology(child, content, layout)
+                    authority_value = _legacy_json(content, child)
+                    authority_admin = (
+                        _validate_publication_recovery_topology(child, authority_value, layout)
+                        if child.name in {"publication-recovery.json", "post-merge-publication-recovery.json"}
+                        else _validate_authority_topology(child, content, layout)
+                    )
                     if child.name in FIXED_AUTHORITY_FILES and authority_admin != layout.common:
                         raise GitPrivateStateError(
                             f"fixed authority is outside its worktree admin: {child}"
@@ -863,7 +1049,13 @@ def _validate_canonical(
                     content = read_bytes(child, "canonical private-state record")
                     _validate_legacy_content(child, content)
                     _validate_authority_filename(child, content)
-                    if _validate_authority_topology(child, content, layout) != layout.admin:
+                    authority_value = _legacy_json(content, child)
+                    owner = (
+                        _validate_publication_recovery_topology(child, authority_value, layout)
+                        if child.name in {"publication-recovery.json", "post-merge-publication-recovery.json"}
+                        else _validate_authority_topology(child, content, layout)
+                    )
+                    if owner != layout.admin:
                         raise GitPrivateStateError(
                             f"fixed authority is outside its worktree admin: {child}"
                         )
@@ -933,6 +1125,70 @@ def _inspect_pairs(pairs: list[tuple[Path, Path]]) -> list[MigrationFile]:
             stat.S_IMODE(metadata.st_mode), content,
         ))
     return inspected
+
+
+def _reject_unlocked_admin_migration(
+    pairs: list[tuple[Path, Path]], layout: Topology, *, admin: bool
+) -> None:
+    if admin or layout.admin_is_common:
+        return
+    target = next(
+        (
+            target
+            for _, target in pairs
+            if target.parent.parent == layout.admin / NAMESPACE
+        ),
+        None,
+    )
+    if target is not None:
+        raise GitPrivateStateError(
+            f"admin-scoped private-state migration requires admin=True: {target}"
+        )
+
+
+def _durably_validate_canonical(item: MigrationFile) -> tuple[int, int]:
+    """Validate and durably re-publish a canonical destination before source removal."""
+    parent_fd = _open_anchored_parent(item.target)
+    descriptor: int | None = None
+    try:
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        descriptor = os.open(item.target.name, flags, dir_fd=parent_fd)
+        metadata = _require_canonical_file_descriptor(
+            descriptor, item.target, "canonical private-state record"
+        )
+        chunks: list[bytes] = []
+        while True:
+            chunk = os.read(descriptor, 1024 * 1024)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        after = os.fstat(descriptor)
+        if (metadata.st_dev, metadata.st_ino, metadata.st_size) != (
+            after.st_dev, after.st_ino, after.st_size
+        ):
+            raise GitPrivateStateError(
+                f"canonical private-state record changed while reading: {item.target}"
+            )
+        if b"".join(chunks) != item.content:
+            raise GitPrivateStateError(f"canonical private-state record changed: {item.target}")
+        os.fsync(descriptor)
+        os.fsync(parent_fd)
+        return after.st_dev, after.st_ino
+    except GitPrivateStateError:
+        raise
+    except OSError as exc:
+        raise GitPrivateStateError(
+            f"cannot durably validate canonical private-state record: {item.target}"
+        ) from exc
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        os.close(parent_fd)
 
 
 def _exclusive_publish(path: Path, content: bytes, mode: int) -> tuple[int, int]:
@@ -1067,14 +1323,34 @@ def exclusive_write_bytes(
         return _exclusive_publish(path, content, 0o600)
 
 
-def _identity_unlink(item: MigrationFile) -> None:
+def _identity_unlink(item: MigrationFile, expected_target_identity: tuple[int, int]) -> None:
     if read_bytes(item.source, "legacy private-state record") != item.content:
         raise GitPrivateStateError(f"legacy private-state record changed: {item.source}")
     metadata = _require_legacy_record(item.source, "legacy private-state record")
     if (metadata.st_dev, metadata.st_ino) != item.identity:
         raise GitPrivateStateError(f"legacy private-state identity changed: {item.source}")
-    parent_fd = _open_anchored_parent(item.source)
+    target_parent_fd: int | None = None
+    parent_fd: int | None = None
     try:
+        target_parent_fd = _open_anchored_parent(item.target)
+        parent_fd = _open_anchored_parent(item.source)
+        try:
+            target_metadata = os.stat(
+                item.target.name, dir_fd=target_parent_fd, follow_symlinks=False
+            )
+        except OSError as exc:
+            raise GitPrivateStateError(
+                f"canonical private-state record identity changed: {item.target}"
+            ) from exc
+        if (
+            not stat.S_ISREG(target_metadata.st_mode)
+            or target_metadata.st_uid != os.geteuid()
+            or stat.S_IMODE(target_metadata.st_mode) != 0o600
+            or (target_metadata.st_dev, target_metadata.st_ino) != expected_target_identity
+        ):
+            raise GitPrivateStateError(
+                f"canonical private-state record identity changed: {item.target}"
+            )
         current = os.stat(item.source.name, dir_fd=parent_fd, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != item.identity or not stat.S_ISREG(current.st_mode):
             raise GitPrivateStateError(f"legacy private-state identity changed: {item.source}")
@@ -1085,24 +1361,10 @@ def _identity_unlink(item: MigrationFile) -> None:
     except OSError as exc:
         raise GitPrivateStateError(f"cannot remove legacy private-state record: {item.source}") from exc
     finally:
-        os.close(parent_fd)
-
-
-def _unlink_identity_path(path: Path, identity: tuple[int, int], what: str) -> None:
-    parent_fd = _open_anchored_parent(path)
-    try:
-        metadata = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
-        if ((metadata.st_dev, metadata.st_ino) != identity or
-                not stat.S_ISREG(metadata.st_mode)):
-            raise GitPrivateStateError(f"{what} identity changed: {path}")
-        os.unlink(path.name, dir_fd=parent_fd)
-        os.fsync(parent_fd)
-    except GitPrivateStateError:
-        raise
-    except OSError as exc:
-        raise GitPrivateStateError(f"cannot remove {what}: {path}") from exc
-    finally:
-        os.close(parent_fd)
+        if parent_fd is not None:
+            os.close(parent_fd)
+        if target_parent_fd is not None:
+            os.close(target_parent_fd)
 
 
 def _handoff_cleanup_lock(
@@ -1112,9 +1374,11 @@ def _handoff_cleanup_lock(
     _require_owned_mode(legacy, legacy_meta, 0o600, "legacy cleanup lock")
     if (legacy_meta.st_dev, legacy_meta.st_ino) != expected_identity:
         raise GitPrivateStateError(f"legacy cleanup lock identity changed: {legacy}")
-    legacy_parent_fd = _open_anchored_parent(legacy)
-    canonical_parent_fd = _open_anchored_parent(canonical)
-    try:
+    with ExitStack() as stack:
+        legacy_parent_fd = _open_anchored_parent(legacy)
+        stack.callback(os.close, legacy_parent_fd)
+        canonical_parent_fd = _open_anchored_parent(canonical)
+        stack.callback(os.close, canonical_parent_fd)
         legacy_fd = os.open(
             legacy.name,
             os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
@@ -1128,9 +1392,6 @@ def _handoff_cleanup_lock(
             os.fsync(legacy_fd)
         finally:
             os.close(legacy_fd)
-    finally:
-        os.close(legacy_parent_fd)
-    try:
         try:
             canonical_meta = os.stat(
                 canonical.name, dir_fd=canonical_parent_fd, follow_symlinks=False
@@ -1151,6 +1412,46 @@ def _handoff_cleanup_lock(
                     "BLOCKED: legacy and canonical cleanup locks use different inodes; "
                     "automatic cutover cannot prove a single cleanup fence"
                 )
+            canonical_fd: int | None = None
+            try:
+                canonical_fd = os.open(
+                    canonical.name,
+                    os.O_RDWR
+                    | getattr(os, "O_NOFOLLOW", 0)
+                    | getattr(os, "O_CLOEXEC", 0),
+                    dir_fd=canonical_parent_fd,
+                )
+                opened = _require_canonical_file_descriptor(
+                    canonical_fd, canonical, "canonical cleanup lock"
+                )
+                if (opened.st_dev, opened.st_ino) != expected_identity:
+                    raise GitPrivateStateError(
+                        "BLOCKED: legacy and canonical cleanup locks use different inodes; "
+                        "automatic cutover cannot prove a single cleanup fence"
+                    )
+                os.fsync(canonical_fd)
+                os.fsync(canonical_parent_fd)
+                try:
+                    published = os.stat(
+                        canonical.name, dir_fd=canonical_parent_fd, follow_symlinks=False
+                    )
+                except OSError as exc:
+                    raise GitPrivateStateError(
+                        f"canonical cleanup lock identity changed during handoff: {canonical}"
+                    ) from exc
+                if (published.st_dev, published.st_ino) != expected_identity:
+                    raise GitPrivateStateError(
+                        f"canonical cleanup lock identity changed during handoff: {canonical}"
+                    )
+            except GitPrivateStateError:
+                raise
+            except OSError as exc:
+                raise GitPrivateStateError(
+                    f"cannot durably validate canonical cleanup lock: {canonical}"
+                ) from exc
+            finally:
+                if canonical_fd is not None:
+                    os.close(canonical_fd)
         else:
             try:
                 source_fd = _open_anchored_parent(legacy)
@@ -1176,8 +1477,6 @@ def _handoff_cleanup_lock(
                 raise GitPrivateStateError(
                     f"cannot establish cleanup lock handoff: {canonical}"
                 ) from exc
-    finally:
-        os.close(canonical_parent_fd)
     return expected_identity
 
 
@@ -1198,6 +1497,94 @@ def _preflight_cleanup_lock_handoff(legacy: Path | None, canonical: Path) -> Non
             "BLOCKED: legacy and canonical cleanup locks use different inodes; "
             "automatic cutover cannot prove a single cleanup fence"
         )
+
+
+def _ensure_legacy_cleanup_lock_alias(
+    layout: Topology, canonical: Path, expected_identity: tuple[int, int]
+) -> None:
+    """Keep the historical cleanup pathname as a fence for late legacy callers."""
+    legacy_root = layout.common / LEGACY_NAMESPACE
+    kind = _namespace_kind(legacy_root, foreign_regular=True)
+    if kind == "foreign":
+        return
+    if kind == "absent":
+        parent_fd = _open_dir(layout.common)
+        try:
+            _require_git_admin_descriptor(parent_fd, layout.common)
+            try:
+                os.mkdir(LEGACY_NAMESPACE, 0o700, dir_fd=parent_fd)
+                os.chmod(LEGACY_NAMESPACE, 0o700, dir_fd=parent_fd, follow_symlinks=False)
+                os.fsync(parent_fd)
+            except FileExistsError:
+                pass
+        except OSError as exc:
+            raise GitPrivateStateError(
+                f"cannot create legacy cleanup namespace: {legacy_root}"
+            ) from exc
+        finally:
+            os.close(parent_fd)
+    _require_legacy_dir(legacy_root, "legacy private-state directory")
+    legacy = legacy_root / "cleanup.lock"
+    canonical_metadata = _require_canonical_file(canonical, "canonical cleanup lock")
+    if (canonical_metadata.st_dev, canonical_metadata.st_ino) != expected_identity:
+        raise GitPrivateStateError(f"canonical cleanup lock identity changed: {canonical}")
+    try:
+        legacy_metadata = legacy.lstat()
+    except FileNotFoundError:
+        legacy_parent_fd = _open_anchored_parent(legacy)
+        canonical_parent_fd = _open_anchored_parent(canonical)
+        try:
+            try:
+                os.link(
+                    canonical.name,
+                    legacy.name,
+                    src_dir_fd=canonical_parent_fd,
+                    dst_dir_fd=legacy_parent_fd,
+                    follow_symlinks=False,
+                )
+                os.fsync(legacy_parent_fd)
+            except FileExistsError:
+                pass
+        except OSError as exc:
+            raise GitPrivateStateError(
+                f"cannot establish legacy cleanup lock alias: {legacy}"
+            ) from exc
+        finally:
+            os.close(canonical_parent_fd)
+            os.close(legacy_parent_fd)
+        legacy_metadata = _lstat(legacy, "legacy cleanup lock")
+    if stat.S_ISLNK(legacy_metadata.st_mode) or not stat.S_ISREG(legacy_metadata.st_mode):
+        raise GitPrivateStateError(f"unsafe legacy cleanup lock: {legacy}")
+    _require_owned_mode(legacy, legacy_metadata, 0o600, "legacy cleanup lock")
+    if (legacy_metadata.st_dev, legacy_metadata.st_ino) != expected_identity:
+        raise GitPrivateStateError(
+            "BLOCKED: legacy and canonical cleanup locks use different inodes; "
+            "automatic cutover cannot prove a single cleanup fence"
+        )
+
+
+def _validate_held_cleanup_lock_paths(
+    paths: tuple[Path, ...], expected_identity: tuple[int, int]
+) -> None:
+    if not paths:
+        raise GitPrivateStateError("held cleanup lock paths are missing")
+    for path in dict.fromkeys(paths):
+        if _namespace_marker(path)[1] == NAMESPACE:
+            metadata = _require_canonical_file(path, "canonical cleanup lock")
+        else:
+            metadata = _require_regular(path, "legacy cleanup lock")
+            _require_owned_mode(path, metadata, 0o600, "legacy cleanup lock")
+            if metadata.st_mode & 0o111:
+                raise GitPrivateStateError(f"unsafe legacy cleanup lock mode: {path}")
+        if (metadata.st_dev, metadata.st_ino) != expected_identity:
+            raise GitPrivateStateError(f"cleanup lock identity changed: {path}")
+
+
+def _cleanup_lock_paths(layout: Topology, canonical: Path) -> tuple[Path, ...]:
+    legacy_root = layout.common / LEGACY_NAMESPACE
+    if _namespace_kind(legacy_root, foreign_regular=True) == "foreign":
+        return (canonical,)
+    return (canonical, legacy_root / "cleanup.lock")
 
 
 def _remove_known_empty_legacy_directories(layout: Topology) -> None:
@@ -1286,6 +1673,7 @@ def prepare(
     common_dir: Path | None = None,
     admin_dir: Path | None = None,
     _legacy_lock_identity: tuple[int, int] | None = None,
+    _held_cleanup_lock_paths: tuple[Path, ...] | None = None,
     _allow_incomplete_recovery: bool = False,
 ) -> None:
     """Validate and migrate known legacy state before a state mutation."""
@@ -1294,18 +1682,47 @@ def prepare(
         if common_dir is not None
         else topology(root)
     )
+    if _legacy_lock_identity is not None:
+        _validate_held_cleanup_lock_paths(
+            _held_cleanup_lock_paths or (), _legacy_lock_identity
+        )
     _validate_canonical(layout, allow_incomplete_recovery=_allow_incomplete_recovery)
     shared_pairs, legacy_lock = _scan_shared_legacy(layout)
-    pairs = shared_pairs + (_scan_admin_legacy(layout) if admin else [])
+    admin_pairs = _scan_admin_legacy(layout) if not layout.admin_is_common else []
+    pairs = shared_pairs + (admin_pairs if admin else [])
+    _reject_unlocked_admin_migration(shared_pairs + admin_pairs, layout, admin=admin)
     _inspect_pairs(pairs)  # preflight before creating even the migration lock
+    if legacy_lock is None and _legacy_lock_identity is None:
+        _ensure_namespace(layout.common, ())
+        canonical = layout.common / NAMESPACE / "cleanup.lock"
+        with _file_lock(canonical, create=True, exact=True) as canonical_identity:
+            _ensure_legacy_cleanup_lock_alias(layout, canonical, canonical_identity)
+            prepare(
+                root,
+                admin=admin,
+                common_dir=layout.common,
+                admin_dir=layout.admin,
+                _legacy_lock_identity=canonical_identity,
+                _held_cleanup_lock_paths=_cleanup_lock_paths(layout, canonical),
+                _allow_incomplete_recovery=_allow_incomplete_recovery,
+            )
+        return
     if legacy_lock is not None and _legacy_lock_identity is None:
+        legacy_metadata = _require_regular(legacy_lock, "legacy cleanup lock")
+        _require_owned_mode(legacy_lock, legacy_metadata, 0o600, "legacy cleanup lock")
+        expected_legacy_identity = (legacy_metadata.st_dev, legacy_metadata.st_ino)
         with _file_lock(legacy_lock, create=False, nonblocking=True) as lock_identity:
+            if lock_identity != expected_legacy_identity:
+                raise GitPrivateStateError(
+                    f"legacy cleanup lock identity changed before handoff: {legacy_lock}"
+                )
             prepare(
                 root,
                 admin=admin,
                 common_dir=layout.common,
                 admin_dir=layout.admin,
                 _legacy_lock_identity=lock_identity,
+                _held_cleanup_lock_paths=(legacy_lock,),
                 _allow_incomplete_recovery=_allow_incomplete_recovery,
             )
         return
@@ -1313,6 +1730,8 @@ def prepare(
     _preflight_cleanup_lock_handoff(
         legacy_lock, layout.common / NAMESPACE / "cleanup.lock"
     )
+    if _legacy_lock_identity is None:
+        raise GitPrivateStateError("cleanup lock is not held for migration")
     _ensure_namespace(layout.common, ())
     admin_lock_context = nullcontext()
     if admin and not layout.admin_is_common:
@@ -1323,25 +1742,47 @@ def prepare(
     with _file_lock(
         layout.common / NAMESPACE / "migration.lock", create=True, exact=True
     ), admin_lock_context:
+        _validate_held_cleanup_lock_paths(
+            _held_cleanup_lock_paths, _legacy_lock_identity
+        )
         # Repeat all classification under the migration lock.
         _recover_canonical_temps(layout, include_admin=admin)
         _validate_canonical(layout, allow_incomplete_recovery=_allow_incomplete_recovery)
-        shared_pairs, _ = _scan_shared_legacy(layout)
-        pairs = shared_pairs + (_scan_admin_legacy(layout) if admin else [])
+        rescanned_pairs, rescanned_legacy_lock = _scan_shared_legacy(layout)
+        if (
+            (legacy_lock is None) != (rescanned_legacy_lock is None)
+            or (
+                legacy_lock is not None
+                and rescanned_legacy_lock != legacy_lock
+            )
+        ):
+            raise GitPrivateStateError("legacy cleanup lock changed during migration")
+        shared_pairs, legacy_lock = rescanned_pairs, rescanned_legacy_lock
+        admin_pairs = _scan_admin_legacy(layout) if not layout.admin_is_common else []
+        _reject_unlocked_admin_migration(
+            shared_pairs + admin_pairs, layout, admin=admin
+        )
+        pairs = shared_pairs + (admin_pairs if admin else [])
         inspected = _inspect_pairs(pairs)
         for name in SHARED_DIRS:
             _ensure_namespace(layout.common, (name,))
         if admin:
             _ensure_namespace(layout.admin, ("automation-maintenance",))
-        legacy_lock_identity = None
         if legacy_lock is not None:
             if _legacy_lock_identity is None:
                 raise GitPrivateStateError("legacy cleanup lock is not held for handoff")
-            legacy_lock_identity = _handoff_cleanup_lock(
+            _handoff_cleanup_lock(
                 legacy_lock,
                 layout.common / NAMESPACE / "cleanup.lock",
                 _legacy_lock_identity,
             )
+        removal_lock_paths = list(_held_cleanup_lock_paths or ())
+        removal_lock_paths.append(layout.common / NAMESPACE / "cleanup.lock")
+        if legacy_lock is not None:
+            removal_lock_paths.append(legacy_lock)
+        _validate_held_cleanup_lock_paths(
+            tuple(removal_lock_paths), _legacy_lock_identity
+        )
         for item in inspected:
             try:
                 item.target.lstat()
@@ -1349,27 +1790,30 @@ def prepare(
                 _exclusive_publish(item.target, item.content, 0o600)
         _validate_canonical(layout, allow_incomplete_recovery=_allow_incomplete_recovery)
         # No source is removed until every destination is durable and equivalent.
+        target_identities: dict[Path, tuple[int, int]] = {}
         for item in inspected:
-            _require_canonical_file(item.target, "canonical private-state record")
-            if read_bytes(item.target, "canonical private-state record") != item.content:
-                raise GitPrivateStateError(f"canonical private-state record changed: {item.target}")
+            target_identities[item.source] = _durably_validate_canonical(item)
         for item in inspected:
             metadata = _require_legacy_record(item.source, "legacy private-state record")
             if (metadata.st_dev, metadata.st_ino) != item.identity or read_bytes(
                 item.source, "legacy private-state record"
             ) != item.content:
                 raise GitPrivateStateError(f"legacy private-state record changed: {item.source}")
+        _validate_held_cleanup_lock_paths(
+            tuple(removal_lock_paths), _legacy_lock_identity
+        )
         for item in inspected:
-            _identity_unlink(item)
-        if legacy_lock is not None and legacy_lock_identity is not None:
-            _unlink_identity_path(legacy_lock, legacy_lock_identity, "legacy cleanup lock")
+            _identity_unlink(item, target_identities[item.source])
         _remove_known_empty_legacy_directories(layout)
 
 
-def write_bytes(path: Path, content: bytes) -> None:
+def write_bytes(path: Path, content: bytes, *, _lock_held: bool = False) -> None:
     """Atomically and durably replace one prepared canonical regular file."""
     namespace = _state_namespace(path)
     ensure_parent(path)
+    if _lock_held:
+        _write_bytes_locked(path, content)
+        return
     with _file_lock(namespace / "migration.lock", create=True, exact=True):
         _recover_canonical_temps(Topology(namespace.parent, namespace.parent))
         _write_bytes_locked(path, content)
@@ -1499,26 +1943,40 @@ def _unlink_locked(path: Path, *, expected_identity: tuple[int, int] | None = No
 
 @contextmanager
 def cleanup_lock(root: Path):
-    """Cut over legacy cleanup locking, then acquire only the canonical lock."""
+    """Acquire one cleanup fence while preserving the legacy lock alias."""
     layout = topology(root)
     _validate_canonical(layout)
     _, legacy = _scan_shared_legacy(layout)
-    # Lock old consumers out while migrating cleanup/discard evidence.
-    legacy_context = (_file_lock(legacy, create=False, nonblocking=True)
-                      if legacy is not None else nullcontext())
-    with legacy_context as legacy_identity:
+    if legacy is not None:
+        legacy_metadata = _require_regular(legacy, "legacy cleanup lock")
+        _require_owned_mode(legacy, legacy_metadata, 0o600, "legacy cleanup lock")
+        expected_legacy_identity = (legacy_metadata.st_dev, legacy_metadata.st_ino)
+        with _file_lock(legacy, create=False, nonblocking=True) as legacy_identity:
+            if legacy_identity != expected_legacy_identity:
+                raise GitPrivateStateError(
+                    f"legacy cleanup lock identity changed before handoff: {legacy}"
+                )
+            # Lock old consumers out while migrating cleanup/discard evidence.
+            prepare(
+                root,
+                common_dir=layout.common,
+                admin_dir=layout.admin,
+                _legacy_lock_identity=legacy_identity,
+                _held_cleanup_lock_paths=(legacy,),
+            )
+            # The legacy descriptor and canonical path now name the same inode.
+            yield
+        return
+
+    canonical = layout.common / NAMESPACE / "cleanup.lock"
+    _ensure_namespace(layout.common, ())
+    with _file_lock(canonical, create=True, exact=True) as canonical_identity:
+        _ensure_legacy_cleanup_lock_alias(layout, canonical, canonical_identity)
         prepare(
             root,
             common_dir=layout.common,
             admin_dir=layout.admin,
-            _legacy_lock_identity=legacy_identity,
+            _legacy_lock_identity=canonical_identity,
+            _held_cleanup_lock_paths=_cleanup_lock_paths(layout, canonical),
         )
-        if legacy is not None:
-            # The open legacy descriptor now names the same inode as the
-            # canonical path and remains held for the whole caller operation.
-            yield
-        else:
-            with _file_lock(
-                layout.common / NAMESPACE / "cleanup.lock", create=True, exact=True
-            ):
-                yield
+        yield
