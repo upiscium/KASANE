@@ -8,6 +8,8 @@ authority; a provider only turns bounded text into bounded text.
 
 from __future__ import annotations
 
+import json
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -19,12 +21,16 @@ ResponseFormat = Literal["text", "json_object"]
 # Capability names follow the OpenAI-compatible surface named in Issue #3.
 CAPABILITY_CHAT = "chat_completions"
 CAPABILITY_JSON = "json_mode"
+# "responses" is reserved for a future adapter: it cannot be the only capability
+# (chat_completions is required), so no provider satisfies it on its own yet.
 KNOWN_CAPABILITIES = frozenset({CAPABILITY_CHAT, CAPABILITY_JSON, "responses"})
 
+# Bounds are in UTF-8 bytes, like the sibling embedding and rerank boundaries.
 MAX_MESSAGES = 8
-MAX_MESSAGE_CHARS = 64_000
+MAX_MESSAGE_BYTES = 131_072
 MAX_OUTPUT_TOKENS = 8_192
-MAX_OUTPUT_CHARS = 64_000
+MAX_OUTPUT_BYTES = 131_072
+MAX_TIMEOUT_SECONDS = 600.0
 
 
 class LLMValidationError(ValueError):
@@ -41,7 +47,7 @@ class LLMMessage:
             raise LLMValidationError("message role must be 'system' or 'user'")
         if not isinstance(self.content, str) or not self.content:
             raise LLMValidationError("message content must be a non-empty string")
-        if len(self.content) > MAX_MESSAGE_CHARS:
+        if len(self.content.encode("utf-8")) > MAX_MESSAGE_BYTES:
             raise LLMValidationError("message content exceeds the size bound")
 
 
@@ -129,19 +135,49 @@ def require_capabilities(identity: LLMProviderIdentity, needed: Sequence[str]) -
         raise LLMValidationError(f"provider lacks capabilities: {missing}")
 
 
+def validate_timeout(timeout_seconds: float) -> float:
+    """A call deadline must be a finite positive number of seconds (bounded).
+
+    Adapters must enforce it; callers validate it before every call.
+    """
+
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not math.isfinite(timeout_seconds)
+        or not 0 < timeout_seconds <= MAX_TIMEOUT_SECONDS
+    ):
+        raise LLMValidationError(
+            f"timeout_seconds must be a finite number in (0, {MAX_TIMEOUT_SECONDS}]"
+        )
+    return float(timeout_seconds)
+
+
 def validate_llm_response(
-    response: LLMResponse, request: LLMRequest, *, max_chars: int = MAX_OUTPUT_CHARS
+    response: LLMResponse,
+    request: LLMRequest,
+    *,
+    max_bytes: int = MAX_OUTPUT_BYTES,
+    allow_truncated: bool = False,
 ) -> LLMResponse:
-    """Check a provider response is well formed and within bounds."""
+    """Check a provider response is well formed and within bounds.
+
+    A response cut off by the output limit (``finish_reason == "length"``) is
+    rejected unless the caller explicitly accepts truncation for that step.
+    """
 
     if not isinstance(response, LLMResponse):
         raise LLMValidationError("provider must return an LLMResponse")
     if not isinstance(response.text, str):
         raise LLMValidationError("response text must be a string")
-    if len(response.text) > max_chars:
+    if len(response.text.encode("utf-8")) > max_bytes:
         raise LLMValidationError("response text exceeds the size bound")
+    if not response.text.strip():
+        raise LLMValidationError("response text is empty")
     if response.finish_reason not in ("stop", "length"):
         raise LLMValidationError("unsupported finish_reason")
+    if response.finish_reason == "length" and not allow_truncated:
+        raise LLMValidationError("response was truncated by the output limit")
     for label, value in (
         ("input_tokens", response.input_tokens),
         ("output_tokens", response.output_tokens),
@@ -161,13 +197,15 @@ def validate_llm_response(
 
 
 def _is_json_object(text: str) -> bool:
-    import json
+    """Exactly one JSON object (no trailing values, no NaN/Infinity)."""
 
+    decoder = json.JSONDecoder(parse_constant=_reject_constant)
+    stripped = text.strip()
     try:
-        value = json.loads(text, parse_constant=_reject_constant)
+        value, end = decoder.raw_decode(stripped)
     except (ValueError, RecursionError):
         return False
-    return isinstance(value, dict)
+    return isinstance(value, dict) and end == len(stripped)
 
 
 def _reject_constant(name: str) -> float:

@@ -19,6 +19,7 @@ from kasane.retrieval.llm import (
     require_capabilities,
     validate_llm_provider,
     validate_llm_response,
+    validate_timeout,
 )
 
 
@@ -98,7 +99,7 @@ def test_message_bounds() -> None:
     with pytest.raises(LLMValidationError):
         LLMMessage("assistant", "x")  # type: ignore[arg-type]
     with pytest.raises(LLMValidationError):
-        LLMMessage("user", "x" * 70_000)
+        LLMMessage("user", "x" * 140_000)
 
 
 def test_valid_json_response_passes() -> None:
@@ -118,7 +119,11 @@ def test_valid_json_response_passes() -> None:
         LLMResponse("{}", "stop", input_tokens=-1),
         LLMResponse("{}", "stop", output_tokens=True),  # type: ignore[arg-type]
         LLMResponse("{}", "error"),  # type: ignore[arg-type]
-        LLMResponse("{" + " " * 70_000 + "}", "stop"),
+        LLMResponse("{" + " " * 140_000 + "}", "stop"),
+        LLMResponse('{"a": 1} {"b": 2}', "stop"),
+        LLMResponse('{"a": 1} trailing', "stop"),
+        LLMResponse("{}", "length"),
+        LLMResponse("   ", "stop"),
     ],
 )
 def test_malformed_responses_are_rejected(response: LLMResponse) -> None:
@@ -157,3 +162,30 @@ def test_scripted_provider_injects_failures_and_runs_out() -> None:
         provider.complete(request(), timeout_seconds=1.0)
     with pytest.raises(RuntimeError):
         provider.complete(request(), timeout_seconds=1.0)
+
+
+def test_truncated_response_is_accepted_only_when_the_caller_allows_it() -> None:
+    req = request(response_format="text")
+    truncated = LLMResponse("cut off mid sent", "length")
+
+    with pytest.raises(LLMValidationError):
+        validate_llm_response(truncated, req)
+    assert validate_llm_response(truncated, req, allow_truncated=True) is truncated
+
+
+def test_multibyte_text_is_bounded_in_bytes() -> None:
+    with pytest.raises(LLMValidationError):
+        LLMMessage("user", "あ" * 50_000)  # 150,000 bytes
+    LLMMessage("user", "あ" * 10_000)
+
+
+@pytest.mark.parametrize("value", [0, -1.0, float("nan"), float("inf"), True, 601, "5"])
+def test_invalid_timeouts_are_rejected(value: Any) -> None:
+    with pytest.raises(LLMValidationError):
+        validate_timeout(value)
+    with pytest.raises(LLMValidationError):
+        ScriptedLLMProvider(["{}"]).complete(request(), timeout_seconds=value)
+
+
+def test_valid_timeout_is_normalised() -> None:
+    assert validate_timeout(30) == 30.0

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from .llm import CAPABILITY_CHAT, CAPABILITY_JSON, LLMRequest, LLMResponse
+from .llm import (
+    CAPABILITY_CHAT,
+    CAPABILITY_JSON,
+    LLMRequest,
+    LLMResponse,
+    validate_timeout,
+)
 
 
 class ScriptedLLMProvider:
@@ -25,6 +31,7 @@ class ScriptedLLMProvider:
         self.timeouts: list[float] = []
 
     def complete(self, request: LLMRequest, *, timeout_seconds: float) -> LLMResponse:
+        timeout_seconds = validate_timeout(timeout_seconds)
         self.requests.append(request)
         self.timeouts.append(timeout_seconds)
         if not self._script:
