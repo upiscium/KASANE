@@ -15,7 +15,7 @@ services:
     build: .
     image: kasane-mcp:local
     environment:
-      KASANE_DEFAULT_SCOPES: ${KASANE_DEFAULT_SCOPES}
+      KASANE_DEFAULT_SCOPES: ${KASANE_DEFAULT_SCOPES:-global}
     command:
       - kasane-mcp
       - serve
@@ -26,9 +26,9 @@ services:
       - --port
       - "8000"
       - --allowed-host
-      - 127.0.0.1:${KASANE_PORT}
+      - 127.0.0.1:${KASANE_PORT:-18100}
     ports:
-      - "127.0.0.1:${KASANE_PORT}:8000"
+      - "127.0.0.1:${KASANE_PORT:-18100}:8000"
     volumes:
       - kasane-data:/data
     healthcheck:
@@ -42,14 +42,14 @@ services:
       ritsu.mcp.enable: "true"
       ritsu.mcp.name: "kasane"
       ritsu.mcp.endpoint: "kasane"
-      ritsu.mcp.upstream: "http://127.0.0.1:${KASANE_PORT}/mcp"
+      ritsu.mcp.upstream: "http://127.0.0.1:${KASANE_PORT:-18100}/mcp"
 
   kasane-writer:
     profiles: ["write"]
     build: .
     image: kasane-mcp:local
     environment:
-      KASANE_DEFAULT_SCOPES: ${KASANE_DEFAULT_SCOPES}
+      KASANE_DEFAULT_SCOPES: ${KASANE_DEFAULT_SCOPES:-global}
     command:
       - kasane-mcp
       - serve
@@ -60,16 +60,16 @@ services:
       - --port
       - "8000"
       - --allowed-host
-      - 127.0.0.1:${KASANE_WRITER_PORT}
+      - 127.0.0.1:${KASANE_WRITER_PORT:-18101}
       - --allow-write
       - --actor
-      - ${KASANE_WRITER_ACTOR}
+      - ${KASANE_WRITER_ACTOR:-ritsu-agent}
       - --model
-      - ${KASANE_WRITER_MODEL}
+      - ${KASANE_WRITER_MODEL:-unspecified}
       - --session
-      - ${KASANE_WRITER_ACTOR}
+      - ${KASANE_WRITER_ACTOR:-ritsu-agent}
     ports:
-      - "127.0.0.1:${KASANE_WRITER_PORT}:8000"
+      - "127.0.0.1:${KASANE_WRITER_PORT:-18101}:8000"
     volumes:
       - kasane-data:/data
     healthcheck:
@@ -83,7 +83,7 @@ services:
       ritsu.mcp.enable: "true"
       ritsu.mcp.name: "kasane-writer"
       ritsu.mcp.endpoint: "kasane-writer"
-      ritsu.mcp.upstream: "http://127.0.0.1:${KASANE_WRITER_PORT}/mcp"
+      ritsu.mcp.upstream: "http://127.0.0.1:${KASANE_WRITER_PORT:-18101}/mcp"
 
 volumes:
   kasane-data:

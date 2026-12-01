@@ -123,15 +123,18 @@ def violations(config: dict[str, Any], stack_dir: Path) -> list[tuple[str, str]]
 def compose_config(stack: Path, *profiles: str) -> dict[str, Any]:
     if shutil.which("docker") is None:
         pytest.skip("docker CLI is not available")
-    args = ["docker", "compose"]
+    args = ["docker", "compose", "--env-file", str(stack / ".env")]
     for profile in profiles:
         args += ["--profile", profile]
+    # Interpolation must come from the stack's .env, not from the caller's shell.
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("KASANE_")}
     result = subprocess.run(
         [*args, "config", "--format", "json"],
         cwd=stack,
         capture_output=True,
         text=True,
         check=False,
+        env=clean_env,
     )
     if result.returncode != 0 and "compose" in result.stderr.lower():
         pytest.skip("docker compose is not available")
@@ -236,3 +239,15 @@ def test_instances_share_one_vault_volume(tmp_path: Path) -> None:
     assert not written.is_error
     refs = [k["uri"] for k in read.structured_content["knowledge_refs"]]
     assert refs == [REF]
+
+
+def test_compose_has_safe_defaults_when_env_is_empty(stack: Path) -> None:
+    (stack / ".env").write_text("")  # nothing set: defaults must still be valid
+
+    config = compose_config(stack, "write")
+
+    reader = config["services"]["kasane"]["command"]
+    assert "127.0.0.1:18100" in reader
+    writer = config["services"]["kasane-writer"]["command"]
+    assert "127.0.0.1:18101" in writer
+    assert writer[writer.index("--actor") + 1] == "ritsu-agent"
