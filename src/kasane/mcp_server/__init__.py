@@ -145,7 +145,7 @@ class WriteAccess:
     Default: one configured agent identity (``agent``), never taken from the
     request.  Gateway mode (``identity_header`` and ``model``): the actor is the
     value of a request header that a trusted gateway sets after authenticating
-    the client (see docs/ritsu.md).  Tool arguments never set identity in either
+    the client (see docs/mcp.md).  Tool arguments never set identity in either
     mode.
     """
 
