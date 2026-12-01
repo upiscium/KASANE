@@ -51,3 +51,7 @@ Retrieval diagnostics (internal, never in the capsule) report `unsent_counter_co
 `kasane-admin conditions-audit` lists every stored record whose `applies_when` / `counterconditions` violate the grammar (read-only; exit status 1 when any is found, `--json` for machine-readable output). Such records are excluded from retrieval.
 
 An update to a candidate record validates conditions only when it **changes** them, so a malformed record can still have its body or tags edited. To repair it, update the record with valid conditions; supplying a malformed new condition is rejected. Lifecycle transitions are not affected.
+
+## Performance
+
+Measured on up to 10,000 records (half conditional): conditional retrieval is within 2x of the unconditional baseline, so no optimization was made. See [`evaluation/conditional-latency/README.md`](../evaluation/conditional-latency/README.md).

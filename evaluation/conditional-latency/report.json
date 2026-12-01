@@ -1,0 +1,65 @@
+{
+  "machine": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.42",
+    "python": "3.14.7"
+  },
+  "runs": 20,
+  "schema_version": "conditional-latency-v1",
+  "seed": 0,
+  "sizes": {
+    "1000": {
+      "build_s": {
+        "mixed": 62.61,
+        "unconditional": 24.24
+      },
+      "mixed_context": {
+        "applicability_excluded": 200,
+        "cold_ms": 73.4,
+        "p50_ms": 71.8,
+        "p95_ms": 75.0,
+        "selected": 2
+      },
+      "mixed_no_context": {
+        "applicability_excluded": 400,
+        "cold_ms": 120.7,
+        "p50_ms": 70.1,
+        "p95_ms": 78.5,
+        "selected": 2
+      },
+      "unconditional": {
+        "applicability_excluded": 0,
+        "cold_ms": 143.9,
+        "p50_ms": 61.1,
+        "p95_ms": 63.3,
+        "selected": 2
+      }
+    },
+    "10000": {
+      "build_s": {
+        "mixed": 500.87,
+        "unconditional": 562.88
+      },
+      "mixed_context": {
+        "applicability_excluded": 2000,
+        "cold_ms": 494.9,
+        "p50_ms": 445.7,
+        "p95_ms": 718.6,
+        "selected": 2
+      },
+      "mixed_no_context": {
+        "applicability_excluded": 4000,
+        "cold_ms": 739.7,
+        "p50_ms": 451.1,
+        "p95_ms": 525.9,
+        "selected": 2
+      },
+      "unconditional": {
+        "applicability_excluded": 0,
+        "cold_ms": 862.2,
+        "p50_ms": 440.0,
+        "p95_ms": 674.8,
+        "selected": 2
+      }
+    }
+  }
+}
