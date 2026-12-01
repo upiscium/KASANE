@@ -206,6 +206,21 @@ class VaultRepository:
             ).fetchall()
         return [self._record_from_row(row) for row in rows]
 
+    def condition_rows(self) -> list[tuple[str, str, str, str]]:
+        """Raw ``(ref, status, applies_when_json, counterconditions_json)`` rows.
+
+        Unparsed on purpose: the conditions audit must work on records whose
+        stored JSON is itself broken.
+        """
+
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT knowledge_ref, status, applies_when_json,"
+                " counterconditions_json FROM knowledge_records"
+                " ORDER BY knowledge_ref"
+            ).fetchall()
+        return [(r[0], r[1], r[2], r[3]) for r in rows]
+
     def update_candidate(
         self,
         draft: KnowledgeDraft,
@@ -233,10 +248,12 @@ class VaultRepository:
                 " FROM knowledge_records WHERE knowledge_ref = ?",
                 (draft.knowledge_ref,),
             ).fetchone()
+            # Compare canonical JSON text, not Python objects: 1, 1.0 and true
+            # are different conditions but compare equal in Python, and an
+            # unparseable stored value is simply "changed".
             if (
-                parse_json(stored["applies_when_json"]) != draft.applies_when
-                or parse_json(stored["counterconditions_json"])
-                != draft.counterconditions
+                stored["applies_when_json"] != values[6]
+                or stored["counterconditions_json"] != values[7]
             ):
                 validate_conditions(draft.applies_when, draft.counterconditions)
             new_revision = expected_revision + 1

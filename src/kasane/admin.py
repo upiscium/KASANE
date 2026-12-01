@@ -232,17 +232,16 @@ def _conditions_audit(service: TrustService) -> list[dict[str, Any]]:
     """Records whose stored conditions violate the grammar (read-only)."""
 
     findings: list[dict[str, Any]] = []
-    for record in service.repository.list_knowledge():
+    for ref, status, applies_json, counter_json in service.repository.condition_rows():
         try:
-            validate_conditions(record.applies_when, record.counterconditions)
+            validate_conditions(json.loads(applies_json), json.loads(counter_json))
+            reason = None
         except InvalidConditionError as error:
-            findings.append(
-                {
-                    "knowledge_ref": record.knowledge_ref,
-                    "status": record.status.value,
-                    "reason": str(error),
-                }
-            )
+            reason = str(error)
+        except (TypeError, ValueError):
+            reason = "stored conditions are not parseable JSON"
+        if reason is not None:
+            findings.append({"knowledge_ref": ref, "status": status, "reason": reason})
     return findings
 
 

@@ -131,3 +131,31 @@ def test_update_can_repair_the_conditions(
 
     assert fixed.applies_when == {"language": "python"}
     assert admin_main(["--vault", str(vault), "conditions-audit"]) == 0
+
+
+def test_update_detects_a_type_changed_condition(
+    repository: VaultRepository, vault: Path
+) -> None:
+    # 1, 1.0 and true compare equal in Python but are different conditions.
+    record = repository.create_candidate(make(REF, applies_when={"n": 1}), actor="w")
+
+    with pytest.raises(InvalidConditionError):
+        repository.update_candidate(
+            make(REF, applies_when={"n": 1.0}),
+            expected_revision=record.revision,
+            actor="w",
+        )
+
+
+def test_audit_reports_unparseable_stored_json(
+    repository: VaultRepository, vault: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository.create_candidate(make(REF), actor="w")
+    with sqlite3.connect(vault) as connection:
+        connection.execute("UPDATE knowledge_records SET applies_when_json = '{oops'")
+
+    code = admin_main(["--vault", str(vault), "--json", "conditions-audit"])
+
+    findings = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert findings[0]["reason"] == "stored conditions are not parseable JSON"
