@@ -41,3 +41,7 @@ The retrieval request may carry a flat `context` of facts (see [`retrieval-contr
 ## Validation
 
 `applies_when` / `counterconditions` are validated when a record is written (Vault create/update and agent proposals); a malformed condition is rejected (`InvalidConditionError`, or a contract violation for proposals). Records already stored with malformed conditions are excluded from retrieval.
+
+## Performance
+
+Measured on up to 10,000 records (half conditional): conditional retrieval is within 2x of the unconditional baseline, so no optimization was made. See [`evaluation/conditional-latency/README.md`](../evaluation/conditional-latency/README.md).
