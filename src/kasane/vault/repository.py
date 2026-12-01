@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
+from kasane.conditions import validate_conditions
+
 from .config import default_database_path
 from .errors import (
     InvalidLifecycleTransitionError,
@@ -783,6 +785,7 @@ class VaultRepository:
             raise ValueError("tags must contain non-empty strings")
         if len(set(draft.tags)) != len(draft.tags):
             raise ValueError("tags must be unique")
+        validate_conditions(draft.applies_when, draft.counterconditions)
         return (
             draft.knowledge_type,
             draft.title,

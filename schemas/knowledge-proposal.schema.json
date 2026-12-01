@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:kasane:schema:v0.1:knowledge-proposal",
   "title": "KASANE Knowledge Proposal v0.1",
-  "description": "Agent-authored knowledge submitted as a T0 candidate (see #40). Identity of the proposing agent comes from server configuration, never from this payload. Situation conditions (applies_when/counterconditions) are not accepted until conditional retrieval (#42) defines their grammar; state the situation in the body meanwhile.",
+  "description": "Agent-authored knowledge submitted as a T0 candidate (see #40). Identity of the proposing agent comes from server configuration, never from this payload. Optional situation conditions (applies_when/counterconditions) follow the grammar in knowledge-conditions.schema.json and docs/conditions.md; they are validated on write.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -86,6 +86,15 @@
           }
         }
       }
+    },
+    "applies_when": {
+      "description": "Optional condition (docs/conditions.md) that must match the retrieval request context for this knowledge to be served. Validated against knowledge-conditions.schema.json.",
+      "type": "object"
+    },
+    "counterconditions": {
+      "description": "Optional list of conditions (docs/conditions.md); this knowledge is suppressed when any matches the retrieval request context. Validated against knowledge-conditions.schema.json.",
+      "type": "array",
+      "maxItems": 16
     },
     "stale_after": {
       "type": "string",

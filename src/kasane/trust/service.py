@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from kasane.contracts import validate_contract
+from kasane.conditions import InvalidConditionError, validate_conditions
+from kasane.contracts import ContractViolationError, validate_contract
 from kasane.vault.errors import (
     KnowledgeNotFoundError,
     StaleRevisionError,
@@ -172,6 +173,12 @@ class TrustService:
         body = str(proposal["body"])
         if len(body.encode("utf-8")) > self.max_body_bytes:
             raise TrustRejectedError(f"body exceeds {self.max_body_bytes} UTF-8 bytes")
+        try:
+            validate_conditions(
+                proposal.get("applies_when"), proposal.get("counterconditions")
+            )
+        except InvalidConditionError as error:
+            raise ContractViolationError(f"{PROPOSAL_SCHEMA}: {error}") from error
         stale_after = proposal.get("stale_after")
         if stale_after is not None:
             _require_aware_timestamp(str(stale_after))
@@ -196,6 +203,8 @@ class TrustService:
             sources=list(proposal["sources"]),
             provenance={"origin": "agent", "agent": agent.metadata()["agent"]},
             generated={"by": "agent"},
+            applies_when=proposal.get("applies_when", {}),
+            counterconditions=proposal.get("counterconditions", []),
             stale_after=None if stale_after is None else str(stale_after),
         )
         try:

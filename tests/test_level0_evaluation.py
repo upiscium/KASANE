@@ -35,8 +35,8 @@ def test_golden_corpus_is_synthetic_machine_readable_and_complete() -> None:
     queries = golden["queries"]
 
     assert fixture["dataset_version"] == golden["dataset_version"]
-    assert len(records) == 28
-    assert len(queries) == 16
+    assert len(records) == 30
+    assert len(queries) == 20
     assert len({item["query_class"] for item in queries}) >= 15
     assert len({item["query_id"] for item in queries}) == len(queries)
     assert all(
@@ -201,12 +201,14 @@ def test_failure_classes_separate_candidate_ranking_budget_and_eligibility() -> 
     assert analysis["intentional_eligibility_exclusion_queries"] == [
         "q07-near-lookalike",
         "q14-eligibility-distractors",
+        "q18-conditional-missing-context",
+        "q19-conditional-counter-suppressed",
     ]
     assert report["profiles"]["small"]["failure_counts"]["budget_or_evidence_cap"] == 1
     assert report["profiles"]["normal"]["failure_counts"] == {
         "budget_or_evidence_cap": 0,
         "candidate_generation": 2,
-        "eligibility_gate": 6,
+        "eligibility_gate": 8,
         "ranking_outside_top3": 1,
     }
 

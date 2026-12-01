@@ -133,6 +133,40 @@
       "expected_relevant_refs": ["vault://global/network/transport-layer-security"],
       "expected_no_match": false,
       "notes": "Expanded form is the lexical counterpart to the abbreviation failure."
+    },
+    {
+      "query_id": "q17-conditional-match",
+      "query_class": "conditional_context_match",
+      "request": {"schema_version": "0.1", "query": "condgoldenalpha", "scope": ["global"], "mode": "fast", "budget": {"max_tokens": 1800, "max_bytes": 7200, "max_evidence_items": 3}, "tokenizer": {"id": "test:unicode-codepoint-v1"}, "context": {"language": "python", "environment": "dev"}},
+      "expected_relevant_refs": ["vault://global/conditional/python-service"],
+      "expected_no_match": false,
+      "notes": "applies_when matches the caller context and no counter-condition matches."
+    },
+    {
+      "query_id": "q18-conditional-missing-context",
+      "query_class": "conditional_context_missing",
+      "request": {"schema_version": "0.1", "query": "condgoldenalpha", "scope": ["global"], "mode": "fast", "budget": {"max_tokens": 1800, "max_bytes": 7200, "max_evidence_items": 3}, "tokenizer": {"id": "test:unicode-codepoint-v1"}},
+      "expected_relevant_refs": [],
+      "expected_ineligible_refs": ["vault://global/conditional/python-service"],
+      "expected_no_match": true,
+      "notes": "Without context an applies_when key is unknown and fails closed."
+    },
+    {
+      "query_id": "q19-conditional-counter-suppressed",
+      "query_class": "conditional_counter_condition",
+      "request": {"schema_version": "0.1", "query": "condgoldenalpha", "scope": ["global"], "mode": "fast", "budget": {"max_tokens": 1800, "max_bytes": 7200, "max_evidence_items": 3}, "tokenizer": {"id": "test:unicode-codepoint-v1"}, "context": {"language": "python", "environment": "prod"}},
+      "expected_relevant_refs": [],
+      "expected_ineligible_refs": ["vault://global/conditional/python-service"],
+      "expected_no_match": true,
+      "notes": "A matching counter-condition suppresses an otherwise applicable record."
+    },
+    {
+      "query_id": "q20-conditional-any-of",
+      "query_class": "conditional_any_of",
+      "request": {"schema_version": "0.1", "query": "condgoldenbeta", "scope": ["global"], "mode": "fast", "budget": {"max_tokens": 1800, "max_bytes": 7200, "max_evidence_items": 3}, "tokenizer": {"id": "test:unicode-codepoint-v1"}, "context": {"framework": "flask"}},
+      "expected_relevant_refs": ["vault://global/conditional/web-framework"],
+      "expected_no_match": false,
+      "notes": "any_of applicability matches one alternative."
     }
   ]
 }

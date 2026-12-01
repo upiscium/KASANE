@@ -4,13 +4,13 @@ This directory freezes a reproducible measurement of the Issue #6 Level 0 implem
 
 ## Dataset structure
 
-- `knowledge-fixture.json`: 28 synthetic/public Knowledge records, including canonical targets, lexical distractors, scope lookalikes, and intentionally stale/noncanonical/conditional records.
-- `golden-queries.json`: 16 schema-valid requests covering 16 query classes. Every entry declares `query_id`, `query_class`, `request`, `expected_relevant_refs`, `expected_no_match`, and notes; optional irrelevant/ineligible refs support failure analysis.
+- `knowledge-fixture.json`: 30 synthetic/public Knowledge records, including canonical targets, lexical distractors, scope lookalikes, and intentionally stale/noncanonical/conditional records.
+- `golden-queries.json`: 20 schema-valid requests covering 20 query classes (q17-q20 are the conditional-retrieval cases of #42: context match, missing context, counter-condition suppression, any_of; q01-q16 selections are unchanged). Every entry declares `query_id`, `query_class`, `request`, `expected_relevant_refs`, `expected_no_match`, and notes; optional irrelevant/ineligible refs support failure analysis.
 - `budget-profiles.json`: explicit small, normal, and large profiles over the identical query corpus.
 - `baseline.json`: canonical deterministic report, including fixture/query/profile and production-implementation hashes.
   The snapshot test compares the **whole** report, including `implementation_sha256`:
   any change to the hashed retrieval files (`budget.py`, `eligibility.py`, `index.py`,
-  `models.py`, `request.py`, `service.py`, plus `trust/policy.py`) must regenerate this file in the same change,
+  `models.py`, `request.py`, `service.py`, plus `trust/policy.py` and `conditions.py`) must regenerate this file in the same change,
   and reviewers check that only intended fields moved (#37).
 - The reference run is **canonical-only** (`min_trust: "T3"` is applied by the evaluator);
   lower trust tiers are covered by unit tests (#41).
@@ -28,7 +28,7 @@ The runner uses fresh temporary canonical/index databases per profile, a fixed e
 
 ## Metric definitions
 
-Recall, precision, and MRR are macro-averaged over the 13 queries with non-empty expected relevant sets. No-match accuracy compares the observed `insufficient_evidence` terminal result with `expected_no_match` across all 16 queries, so false no-match responses for expected matches are counted as errors.
+Recall, precision, and MRR are macro-averaged over the 15 queries with non-empty expected relevant sets. No-match accuracy compares the observed `insufficient_evidence` terminal result with `expected_no_match` across all 20 queries, so false no-match responses for expected matches are counted as errors.
 
 - **Recall@K:** fraction of each query's expected relevant refs emitted in the first K selected refs.
 - **Precision@K:** relevant refs in the first K divided by K; returning fewer than K therefore reflects the profile's output constraint.
@@ -48,15 +48,15 @@ Failure lists are evaluation-only observations:
 | Metric | small | normal | large |
 | --- | ---: | ---: | ---: |
 | max tokens / evidence | 900 / 1 | 1800 / 3 | 4000 / 6 |
-| Recall@1 | 0.730769 | 0.730769 | 0.730769 |
-| Recall@3 | 0.730769 | 0.769231 | 0.769231 |
-| Precision@1 | 0.769231 | 0.769231 | 0.769231 |
-| Precision@3 | 0.256410 | 0.282051 | 0.282051 |
-| MRR | 0.769231 | 0.769231 | 0.788462 |
-| No-match accuracy | 0.875000 | 0.875000 | 0.875000 |
-| Mean selected count | 0.687500 | 1.187500 | 1.312500 |
-| Mean Capsule bytes/tokens | 625.500000 | 759.125000 | 839.625000 |
-| Max exact tokens | 830 | 1521 | 2664 |
+| Recall@1 | 0.766667 | 0.766667 | 0.766667 |
+| Recall@3 | 0.766667 | 0.800000 | 0.800000 |
+| Precision@1 | 0.800000 | 0.800000 | 0.800000 |
+| Precision@3 | 0.266666 | 0.288889 | 0.288889 |
+| MRR | 0.800000 | 0.800000 | 0.816667 |
+| No-match accuracy | 0.900000 | 0.900000 | 0.900000 |
+| Mean selected count | 0.650000 | 1.050000 | 1.250000 |
+| Mean Capsule bytes/tokens | 619.800000 | 737.100000 | 806.700000 |
+| Max exact tokens | 846 | 1589 | 2810 |
 
 The small profile records one budget/evidence-cap failure for the multiple-relevant query. Normal and large remove that failure. Increasing the budget also increases selected distractors and caller-visible size; it does not repair lexical candidate misses or top-3 ranking quality.
 
@@ -82,7 +82,7 @@ At the normal profile, the report records:
 - 2 candidate-generation misses (`q08`, `q09`)
 - 1 ranking-outside-top-3 miss (`q15`)
 - 0 budget-induced misses (small has 1)
-- 6 intentionally gated lexical refs across `q07` and `q14`
+- 8 intentionally gated lexical refs across `q07`, `q14`, `q18` and `q19`
 
 Eligibility exclusions are expected policy behavior, not Level 1 recall defects.
 

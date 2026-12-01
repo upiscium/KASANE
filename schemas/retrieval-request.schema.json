@@ -51,6 +51,31 @@
         "id": {"type": "string", "minLength": 1, "maxLength": 256}
       }
     },
+    "context": {
+      "description": "Optional structured facts about the caller's situation (for example language, framework, task_kind, environment), matched deterministically against knowledge applies_when / counterconditions (docs/conditions.md). A key absent here never matches a condition on that key. Context is never used for ranking.",
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"},
+      "additionalProperties": {
+        "anyOf": [
+          {"type": "string", "minLength": 1, "maxLength": 256},
+          {"type": "integer"},
+          {"type": "boolean"},
+          {
+            "type": "array",
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "anyOf": [
+                {"type": "string", "minLength": 1, "maxLength": 256},
+                {"type": "integer"},
+                {"type": "boolean"}
+              ]
+            }
+          }
+        ]
+      }
+    },
     "min_trust": {
       "description": "Lowest trust tier to include (see docs/trust.md): T0 candidate, T1 verified, T2 verified and approval-eligible, T3 canonical. Deprecated and archived knowledge is never returned.",
       "enum": ["T0", "T1", "T2", "T3"],

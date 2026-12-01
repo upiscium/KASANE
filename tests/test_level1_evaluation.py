@@ -26,7 +26,7 @@ def test_level1_report_is_reproducibly_generated_with_query_evidence(
     assert json.loads(generated.read_text(encoding="utf-8")) == json.loads(
         REPORT.read_text(encoding="utf-8")
     )
-    assert report["query_count"] == len(report["per_query"]) == 16
+    assert report["query_count"] == len(report["per_query"]) == 20
     assert set(report["metric_definitions"]) == set(report["metrics"]) - {"queries"}
     assert report["metrics"]["gate_violations"] == 0
     assert report["metrics"]["no_match_accuracy"] == 1.0
@@ -70,7 +70,7 @@ def test_level1_preserves_every_level0_strong_query_class() -> None:
 
 def test_level0_baseline_is_not_modified_by_level1_generation() -> None:
     assert hashlib.sha256(BASELINE.read_bytes()).hexdigest() == (
-        "61a3e88892a3c6dc1d2d0f7b93eeb43a5d768216a5ad657d848f7fe05518eb7b"
+        "d407e010d05ca8deddf4a292e0c59ad89295d6c40622961a2df21a1ec1917f8b"
     )
 
 

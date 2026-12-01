@@ -75,6 +75,6 @@ def test_level0_baseline_artifact_is_not_modified() -> None:
     # file to itself is vacuous.
     assert (
         hashlib.sha256(baseline).hexdigest()
-        == "61a3e88892a3c6dc1d2d0f7b93eeb43a5d768216a5ad657d848f7fe05518eb7b"
+        == "d407e010d05ca8deddf4a292e0c59ad89295d6c40622961a2df21a1ec1917f8b"
     )
     assert json.loads(baseline)["schema_version"] == "level0-evaluation-v1"

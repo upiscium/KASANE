@@ -7,9 +7,10 @@ traceable candidates and does not combine them with lexical results.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from kasane.vault.models import KnowledgeRecord
 
@@ -81,12 +82,13 @@ class SemanticCandidateService:
         *,
         min_trust: int = CANONICAL_TIER,
         tier_of: TierResolver | None = None,
+        context: Mapping[str, Any] | None = None,
     ) -> SemanticCandidateResult:
         source = list(records)
         # Only records eligible for *this* request reach the semantic index;
         # ineligible ones would otherwise occupy candidate slots (#41).
         eligible, _ = self._eligibility.filter(
-            source, scope, now or utc_now(), min_trust, tier_of
+            source, scope, now or utc_now(), min_trust, tier_of, context
         )
         bounded = sorted(eligible, key=lambda record: record.knowledge_ref)
         truncated = max(0, len(bounded) - MAX_SEMANTIC_RECORDS)

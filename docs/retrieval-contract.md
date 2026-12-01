@@ -2,6 +2,10 @@
 
 The SSOT is [`schemas/retrieval-request.schema.json`](../schemas/retrieval-request.schema.json).
 
+## Caller context
+
+Optional `context` is a flat object of situation facts (for example `language`, `framework`, `task_kind`, `environment`): keys match `[A-Za-z][A-Za-z0-9_.-]{0,63}`, values are a string, integer, boolean, or an array of those. It is matched deterministically against knowledge `applies_when` / `counterconditions` (see [`conditions.md`](conditions.md)) and is never used for ranking. Omitting it is valid; conditional knowledge is then not served.
+
 ## Minimum request
 
 `task` is optional, so a caller can send a simple query. `mode` and `budget` are required because cost policy and bounded output are public behavior, not implementation defaults hidden from the caller.

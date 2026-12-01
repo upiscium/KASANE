@@ -9,8 +9,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+from kasane.conditions import describe
 from kasane.trust.policy import TrustPolicyConfig
 from kasane.trust.policy import evaluate as evaluate_trust
 from kasane.vault.models import KnowledgeRecord, KnowledgeStatus
@@ -160,7 +161,12 @@ class Level0RetrievalService:
         self, records: list[KnowledgeRecord], request: RetrievalRequest
     ) -> tuple[list[KnowledgeRecord], tuple[int, int, int, int, int, int]]:
         eligible, counts = self._eligibility.filter(
-            records, request.scope, self._clock(), request.min_trust, self._tier
+            records,
+            request.scope,
+            self._clock(),
+            request.min_trust,
+            self._tier,
+            request.context,
         )
         return eligible, (
             counts.candidate_count,
@@ -307,6 +313,8 @@ class Level0RetrievalService:
         knowledge_refs: list[dict[str, Any]] = []
         evidence: list[dict[str, Any]] = []
         context_parts: list[str] = []
+        constraints: list[dict[str, Any]] = []
+        pitfalls: list[dict[str, Any]] = []
         for position, record in enumerate(records, start=1):
             knowledge_id = f"knowledge-{position}"
             evidence_id = f"evidence-{position}"
@@ -328,6 +336,9 @@ class Level0RetrievalService:
                 }
             )
             context_parts.append(f"{record.title} [{knowledge_id}, {label['tier']}]")
+            self._counter_claims(
+                record, position, knowledge_id, label, constraints, pitfalls
+            )
 
         unresolved: list[dict[str, Any]] = []
         if degraded:
@@ -345,8 +356,8 @@ class Level0RetrievalService:
             "status": "degraded" if degraded else "complete",
             "context": "Relevant knowledge: " + "; ".join(context_parts),
             "critical_facts": [],
-            "constraints": [],
-            "pitfalls": [],
+            "constraints": constraints,
+            "pitfalls": pitfalls,
             "unresolved": unresolved,
             "knowledge_refs": knowledge_refs,
             "evidence": evidence,
@@ -357,6 +368,43 @@ class Level0RetrievalService:
                 "terminal_reason": "budget_limited" if degraded else "sufficient",
             },
         }
+
+    @staticmethod
+    def _counter_claims(
+        record: KnowledgeRecord,
+        position: int,
+        knowledge_id: str,
+        label: dict[str, Any],
+        constraints: list[dict[str, Any]],
+        pitfalls: list[dict[str, Any]],
+    ) -> None:
+        """Surface a selected record's counterconditions deterministically.
+
+        Only the rendered structured grammar is emitted (no generated prose).
+        Constraint-type knowledge yields constraints, everything else pitfalls.
+        The record already matched the request, so none of these is known to
+        apply; the caller is told where the knowledge stops applying.
+        """
+
+        items = record.counterconditions
+        if not isinstance(items, list) or not items:
+            return
+        confidence = {"T3": "high", "T0": "low"}.get(label["tier"], "medium")
+        is_constraint = record.knowledge_type == "constraint"
+        target = constraints if is_constraint else pitfalls
+        prefix = "constraint" if is_constraint else "pitfall"
+        for number, condition in enumerate(items, start=1):
+            rendered = describe(cast(Mapping[str, Any], condition))
+            statement = f"{record.title}: does not apply when {rendered}"
+            target.append(
+                {
+                    "id": f"{prefix}-{position}-{number}",
+                    "statement": statement[:4096],
+                    "confidence": confidence,
+                    "knowledge_refs": [knowledge_id],
+                    "evidence_refs": [],
+                }
+            )
 
     @staticmethod
     def _failed_payload(
@@ -611,6 +659,7 @@ class Level1RetrievalService:
                 self.level0._clock(),
                 min_trust=request.min_trust,
                 tier_of=self.level0._tier,
+                context=request.context,
             )
             eligible_refs = {r.knowledge_ref for r in eligible}
             semantic_candidates = self._validated_semantic_candidates(

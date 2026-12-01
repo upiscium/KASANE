@@ -7,7 +7,9 @@
     ],
     "intentional_eligibility_exclusion_queries": [
       "q07-near-lookalike",
-      "q14-eligibility-distractors"
+      "q14-eligibility-distractors",
+      "q18-conditional-missing-context",
+      "q19-conditional-counter-suppressed"
     ],
     "ranking_failure_queries": [
       "q15-ranking-sensitive"
@@ -15,6 +17,10 @@
     "strong_query_classes": [
       "body_lexical",
       "common_noise_query",
+      "conditional_any_of",
+      "conditional_context_match",
+      "conditional_context_missing",
+      "conditional_counter_condition",
       "distractor_heavy",
       "exact_tag",
       "exact_title",
@@ -34,9 +40,9 @@
     ]
   },
   "dataset_version": "level0-golden-v1",
-  "fixture_sha256": "e304a65ea316802d1e68f900f73efd2422cf30410e8feaf96030623cbcfe3f3c",
+  "fixture_sha256": "624c23df160c705fb246525cbec873d834084f731a6df5ce8060ce9e268e17ae",
   "implementation": "Level0RetrievalService issue-6 baseline",
-  "implementation_sha256": "94c16f0e077c5a7127be5df2d289a4908f6ab77bb64fcc33427c249461220656",
+  "implementation_sha256": "0bfae9ce4cd43b44a46230fab8253560455a71b0390f770b1fb3dacae9c5ef52",
   "level": 0,
   "level1_recommendation": {
     "basis": "normal profile records 2 candidate-generation misses and 1 ranking miss; expansion and reranking address distinct failures",
@@ -53,20 +59,20 @@
       "failure_counts": {
         "budget_or_evidence_cap": 0,
         "candidate_generation": 2,
-        "eligibility_gate": 6,
+        "eligibility_gate": 8,
         "ranking_outside_top3": 1
       },
       "metrics": {
         "max_exact_token_count": 2810,
-        "mean_capsule_serialized_bytes": 867.0,
-        "mean_exact_token_count": 867.0,
-        "mean_selected_count": 1.4375,
-        "mrr": 0.788462,
-        "no_match_accuracy": 0.875,
-        "precision_at_1": 0.769231,
-        "precision_at_3": 0.282051,
-        "recall_at_1": 0.730769,
-        "recall_at_3": 0.769231,
+        "mean_capsule_serialized_bytes": 806.7,
+        "mean_exact_token_count": 806.7,
+        "mean_selected_count": 1.25,
+        "mrr": 0.816667,
+        "no_match_accuracy": 0.9,
+        "precision_at_1": 0.8,
+        "precision_at_3": 0.288889,
+        "recall_at_1": 0.766667,
+        "recall_at_3": 0.8,
         "unsupported_query_count": 2,
         "wrong_selection_count": 11
       },
@@ -732,10 +738,154 @@
           "status": "complete",
           "terminal_reason": "sufficient",
           "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 839,
+          "eligible_ranked_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "exact_token_count": 839,
+          "expected_no_match": false,
+          "expected_relevant_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 1.0,
+          "precision_at_3": 0.333333,
+          "query_class": "conditional_context_match",
+          "query_id": "q17-conditional-match",
+          "recall_at_1": 1.0,
+          "recall_at_3": 1.0,
+          "reciprocal_rank": 1.0,
+          "reported_no_match": false,
+          "selected_count": 1,
+          "selected_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "selected_relevant_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "status": "complete",
+          "terminal_reason": "sufficient",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 396,
+          "eligible_ranked_refs": [],
+          "exact_token_count": 396,
+          "expected_no_match": true,
+          "expected_relevant_refs": [],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [
+              "vault://global/conditional/python-service"
+            ],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 0.0,
+          "precision_at_3": 0.0,
+          "query_class": "conditional_context_missing",
+          "query_id": "q18-conditional-missing-context",
+          "recall_at_1": 0.0,
+          "recall_at_3": 0.0,
+          "reciprocal_rank": 0.0,
+          "reported_no_match": true,
+          "selected_count": 0,
+          "selected_refs": [],
+          "selected_relevant_refs": [],
+          "status": "failed",
+          "terminal_reason": "insufficient_evidence",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 396,
+          "eligible_ranked_refs": [],
+          "exact_token_count": 396,
+          "expected_no_match": true,
+          "expected_relevant_refs": [],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [
+              "vault://global/conditional/python-service"
+            ],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 0.0,
+          "precision_at_3": 0.0,
+          "query_class": "conditional_counter_condition",
+          "query_id": "q19-conditional-counter-suppressed",
+          "recall_at_1": 0.0,
+          "recall_at_3": 0.0,
+          "reciprocal_rank": 0.0,
+          "reported_no_match": true,
+          "selected_count": 0,
+          "selected_refs": [],
+          "selected_relevant_refs": [],
+          "status": "failed",
+          "terminal_reason": "insufficient_evidence",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 631,
+          "eligible_ranked_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "exact_token_count": 631,
+          "expected_no_match": false,
+          "expected_relevant_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 1.0,
+          "precision_at_3": 0.333333,
+          "query_class": "conditional_any_of",
+          "query_id": "q20-conditional-any-of",
+          "recall_at_1": 1.0,
+          "recall_at_3": 1.0,
+          "reciprocal_rank": 1.0,
+          "reported_no_match": false,
+          "selected_count": 1,
+          "selected_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "selected_relevant_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "status": "complete",
+          "terminal_reason": "sufficient",
+          "wrong_selected_refs": []
         }
       ],
       "profile": "large",
-      "query_count": 16,
+      "query_count": 20,
       "tokenizer_id": "test:unicode-codepoint-v1"
     },
     "normal": {
@@ -747,20 +897,20 @@
       "failure_counts": {
         "budget_or_evidence_cap": 0,
         "candidate_generation": 2,
-        "eligibility_gate": 6,
+        "eligibility_gate": 8,
         "ranking_outside_top3": 1
       },
       "metrics": {
         "max_exact_token_count": 1589,
-        "mean_capsule_serialized_bytes": 780.0,
-        "mean_exact_token_count": 780.0,
-        "mean_selected_count": 1.1875,
-        "mrr": 0.769231,
-        "no_match_accuracy": 0.875,
-        "precision_at_1": 0.769231,
-        "precision_at_3": 0.282051,
-        "recall_at_1": 0.730769,
-        "recall_at_3": 0.769231,
+        "mean_capsule_serialized_bytes": 737.1,
+        "mean_exact_token_count": 737.1,
+        "mean_selected_count": 1.05,
+        "mrr": 0.8,
+        "no_match_accuracy": 0.9,
+        "precision_at_1": 0.8,
+        "precision_at_3": 0.288889,
+        "recall_at_1": 0.766667,
+        "recall_at_3": 0.8,
         "unsupported_query_count": 3,
         "wrong_selection_count": 8
       },
@@ -1417,10 +1567,154 @@
           "status": "complete",
           "terminal_reason": "sufficient",
           "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 839,
+          "eligible_ranked_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "exact_token_count": 839,
+          "expected_no_match": false,
+          "expected_relevant_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 1.0,
+          "precision_at_3": 0.333333,
+          "query_class": "conditional_context_match",
+          "query_id": "q17-conditional-match",
+          "recall_at_1": 1.0,
+          "recall_at_3": 1.0,
+          "reciprocal_rank": 1.0,
+          "reported_no_match": false,
+          "selected_count": 1,
+          "selected_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "selected_relevant_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "status": "complete",
+          "terminal_reason": "sufficient",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 396,
+          "eligible_ranked_refs": [],
+          "exact_token_count": 396,
+          "expected_no_match": true,
+          "expected_relevant_refs": [],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [
+              "vault://global/conditional/python-service"
+            ],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 0.0,
+          "precision_at_3": 0.0,
+          "query_class": "conditional_context_missing",
+          "query_id": "q18-conditional-missing-context",
+          "recall_at_1": 0.0,
+          "recall_at_3": 0.0,
+          "reciprocal_rank": 0.0,
+          "reported_no_match": true,
+          "selected_count": 0,
+          "selected_refs": [],
+          "selected_relevant_refs": [],
+          "status": "failed",
+          "terminal_reason": "insufficient_evidence",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 396,
+          "eligible_ranked_refs": [],
+          "exact_token_count": 396,
+          "expected_no_match": true,
+          "expected_relevant_refs": [],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [
+              "vault://global/conditional/python-service"
+            ],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 0.0,
+          "precision_at_3": 0.0,
+          "query_class": "conditional_counter_condition",
+          "query_id": "q19-conditional-counter-suppressed",
+          "recall_at_1": 0.0,
+          "recall_at_3": 0.0,
+          "reciprocal_rank": 0.0,
+          "reported_no_match": true,
+          "selected_count": 0,
+          "selected_refs": [],
+          "selected_relevant_refs": [],
+          "status": "failed",
+          "terminal_reason": "insufficient_evidence",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 631,
+          "eligible_ranked_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "exact_token_count": 631,
+          "expected_no_match": false,
+          "expected_relevant_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 1.0,
+          "precision_at_3": 0.333333,
+          "query_class": "conditional_any_of",
+          "query_id": "q20-conditional-any-of",
+          "recall_at_1": 1.0,
+          "recall_at_3": 1.0,
+          "reciprocal_rank": 1.0,
+          "reported_no_match": false,
+          "selected_count": 1,
+          "selected_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "selected_relevant_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "status": "complete",
+          "terminal_reason": "sufficient",
+          "wrong_selected_refs": []
         }
       ],
       "profile": "normal",
-      "query_count": 16,
+      "query_count": 20,
       "tokenizer_id": "test:unicode-codepoint-v1"
     },
     "small": {
@@ -1432,20 +1726,20 @@
       "failure_counts": {
         "budget_or_evidence_cap": 1,
         "candidate_generation": 2,
-        "eligibility_gate": 6,
+        "eligibility_gate": 8,
         "ranking_outside_top3": 1
       },
       "metrics": {
         "max_exact_token_count": 846,
-        "mean_capsule_serialized_bytes": 633.375,
-        "mean_exact_token_count": 633.375,
-        "mean_selected_count": 0.6875,
-        "mrr": 0.769231,
-        "no_match_accuracy": 0.875,
-        "precision_at_1": 0.769231,
-        "precision_at_3": 0.25641,
-        "recall_at_1": 0.730769,
-        "recall_at_3": 0.730769,
+        "mean_capsule_serialized_bytes": 619.8,
+        "mean_exact_token_count": 619.8,
+        "mean_selected_count": 0.65,
+        "mrr": 0.8,
+        "no_match_accuracy": 0.9,
+        "precision_at_1": 0.8,
+        "precision_at_3": 0.266666,
+        "recall_at_1": 0.766667,
+        "recall_at_3": 0.766667,
         "unsupported_query_count": 3,
         "wrong_selection_count": 1
       },
@@ -2084,19 +2378,167 @@
           "status": "complete",
           "terminal_reason": "sufficient",
           "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 839,
+          "eligible_ranked_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "exact_token_count": 839,
+          "expected_no_match": false,
+          "expected_relevant_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 1.0,
+          "precision_at_3": 0.333333,
+          "query_class": "conditional_context_match",
+          "query_id": "q17-conditional-match",
+          "recall_at_1": 1.0,
+          "recall_at_3": 1.0,
+          "reciprocal_rank": 1.0,
+          "reported_no_match": false,
+          "selected_count": 1,
+          "selected_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "selected_relevant_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "status": "complete",
+          "terminal_reason": "sufficient",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 396,
+          "eligible_ranked_refs": [],
+          "exact_token_count": 396,
+          "expected_no_match": true,
+          "expected_relevant_refs": [],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [
+              "vault://global/conditional/python-service"
+            ],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 0.0,
+          "precision_at_3": 0.0,
+          "query_class": "conditional_context_missing",
+          "query_id": "q18-conditional-missing-context",
+          "recall_at_1": 0.0,
+          "recall_at_3": 0.0,
+          "reciprocal_rank": 0.0,
+          "reported_no_match": true,
+          "selected_count": 0,
+          "selected_refs": [],
+          "selected_relevant_refs": [],
+          "status": "failed",
+          "terminal_reason": "insufficient_evidence",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 396,
+          "eligible_ranked_refs": [],
+          "exact_token_count": 396,
+          "expected_no_match": true,
+          "expected_relevant_refs": [],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [
+              "vault://global/conditional/python-service"
+            ],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/python-service"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 0.0,
+          "precision_at_3": 0.0,
+          "query_class": "conditional_counter_condition",
+          "query_id": "q19-conditional-counter-suppressed",
+          "recall_at_1": 0.0,
+          "recall_at_3": 0.0,
+          "reciprocal_rank": 0.0,
+          "reported_no_match": true,
+          "selected_count": 0,
+          "selected_refs": [],
+          "selected_relevant_refs": [],
+          "status": "failed",
+          "terminal_reason": "insufficient_evidence",
+          "wrong_selected_refs": []
+        },
+        {
+          "capsule_serialized_bytes": 631,
+          "eligible_ranked_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "exact_token_count": 631,
+          "expected_no_match": false,
+          "expected_relevant_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "failure_classification": {
+            "budget_or_evidence_cap": [],
+            "candidate_generation": [],
+            "eligibility_gate": [],
+            "ranking_outside_top3": []
+          },
+          "lexical_candidate_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "no_match_correct": true,
+          "precision_at_1": 1.0,
+          "precision_at_3": 0.333333,
+          "query_class": "conditional_any_of",
+          "query_id": "q20-conditional-any-of",
+          "recall_at_1": 1.0,
+          "recall_at_3": 1.0,
+          "reciprocal_rank": 1.0,
+          "reported_no_match": false,
+          "selected_count": 1,
+          "selected_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "selected_relevant_refs": [
+            "vault://global/conditional/web-framework"
+          ],
+          "status": "complete",
+          "terminal_reason": "sufficient",
+          "wrong_selected_refs": []
         }
       ],
       "profile": "small",
-      "query_count": 16,
+      "query_count": 20,
       "tokenizer_id": "test:unicode-codepoint-v1"
     }
   },
   "profiles_sha256": "c1dbee18757a0dbba1cb5c0f05635405ef27d96b53f058f61958b08763e137b1",
-  "queries_sha256": "78282413f572372b1a04fc10199ec20995468d40f25f3e2cced3487f02a4b16e",
+  "queries_sha256": "e948a95f567cce0dfb2975b871996f737f69bee2bf93c8c2d360797d01156074",
   "query_classes": [
     "abbreviation_expanded_form",
     "body_lexical",
     "common_noise_query",
+    "conditional_any_of",
+    "conditional_context_match",
+    "conditional_context_missing",
+    "conditional_counter_condition",
     "distractor_heavy",
     "exact_tag",
     "exact_title",
@@ -2111,6 +2553,6 @@
     "synonym_paraphrase",
     "technical_identifier"
   ],
-  "query_count": 16,
+  "query_count": 20,
   "schema_version": "level0-evaluation-v1"
 }

@@ -55,7 +55,9 @@ def generate_semantic_report(
     per_query: list[JsonObject] = []
     for item in golden["queries"]:
         request = parse_retrieval_request(copy.deepcopy(item["request"]))
-        result = service.generate(records, request.query, request.scope, now)
+        result = service.generate(
+            records, request.query, request.scope, now, context=request.context
+        )
         candidates = [
             {
                 "knowledge_ref": candidate.knowledge_ref,

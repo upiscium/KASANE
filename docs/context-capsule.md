@@ -8,6 +8,7 @@ A Context Capsule is the primary Agent-facing, task-scoped retrieval artifact. I
 
 - `context`: compact task-ready synthesis.
 - `critical_facts`, `constraints`, `pitfalls`: typed claims. Every claim links to at least one logical knowledge reference or evidence item.
+  Level 0 fills `pitfalls`/`constraints` only from a selected record's counterconditions (see [`level-0-retrieval.md`](level-0-retrieval.md)).
 - `unresolved`: explicit `unresolved`, `insufficient_evidence`, or `conflicting_evidence` outcomes. Absence of evidence is not silently filled.
 - `knowledge_refs`: nested logical `vault://global/...`, `vault://project/<project>/...`, `vault://research/<topic>/...`, or `vault://private/<scope>/...` identities independent of storage.
 - `evidence`: bounded excerpts plus provenance handles. Excerpts are capped at 512 Unicode code points and the array is capped by the request's `max_evidence_items` invariant.
