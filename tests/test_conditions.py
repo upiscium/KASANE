@@ -135,3 +135,11 @@ def test_condition_keys_and_unsent_counter_conditions() -> None:
     assert unsent_counter_conditions([nested], {"a": 1, "b": 1}) == 1
     assert unsent_counter_conditions([], {}) == 0
     assert unsent_counter_conditions(None, {}) == 0
+
+
+def test_unsent_counter_conditions_counts_malformed_as_zero() -> None:
+    from kasane.conditions import unsent_counter_conditions
+
+    malformed = [{"all_of": 5}, {"any_of": [3]}, {"all_of": None}, "x", 7]
+    assert unsent_counter_conditions(malformed, {}) == 0
+    assert unsent_counter_conditions([{"a": 1}, {"all_of": 5}], {}) == 1

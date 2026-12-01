@@ -44,4 +44,4 @@ The retrieval request may carry a flat `context` of facts (see [`retrieval-contr
 
 ## Diagnostic: counter-conditions on keys the caller did not send
 
-Retrieval diagnostics (internal, never in the capsule) report `unsent_counter_condition_count` (counter-conditions of the selected records that name at least one context key absent from the request) and `unsent_counter_record_count` (selected records with at least one). `kasane-mcp` logs both on the `kasane.mcp` logger per retrieval. They measure how often a counter-condition could not match for lack of context, to decide later whether to switch to an exclusion policy.
+Retrieval diagnostics (internal, never in the capsule) report `unsent_counter_condition_count` (counter-conditions of the selected records that name at least one context key absent from the request) and `unsent_counter_record_count` (selected records with at least one). `kasane-mcp` logs both (as `unsent_counter_condition_count=` and `unsent_counter_record_count=`) on the `kasane.mcp` logger per retrieval. They measure how often a counter-condition could not match for lack of context, to decide later whether to switch to an exclusion policy.

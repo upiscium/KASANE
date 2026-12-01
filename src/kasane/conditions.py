@@ -153,11 +153,17 @@ def unsent_counter_conditions(counterconditions: Any, context: Context | None) -
     if not isinstance(counterconditions, list):
         return 0
     sent = set(context or {})
-    return sum(
-        1
-        for item in counterconditions
-        if isinstance(item, Mapping) and condition_keys(item) - sent
-    )
+    count = 0
+    for item in counterconditions:
+        if not isinstance(item, Mapping):
+            continue
+        try:
+            keys = condition_keys(item)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue  # malformed: counts 0 (such records are not served anyway)
+        if keys - sent:
+            count += 1
+    return count
 
 
 def describe(condition: Mapping[str, Any]) -> str:

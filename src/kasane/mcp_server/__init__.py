@@ -206,7 +206,8 @@ def _retrieve(
     diagnostics = result.diagnostics
     # Internal only: never part of the capsule (see Issue #56).
     LOGGER.info(
-        "retrieve selected=%d unsent_counter_conditions=%d unsent_counter_records=%d",
+        "retrieve selected=%d unsent_counter_condition_count=%d "
+        "unsent_counter_record_count=%d",
         diagnostics.selected_count,
         diagnostics.unsent_counter_condition_count,
         diagnostics.unsent_counter_record_count,

@@ -194,5 +194,7 @@ def test_unsent_counter_condition_is_logged_not_returned(
         result = _call(service, TOOL_NAME, request)
 
     assert not result.is_error
-    assert "unsent_counter_conditions=1 unsent_counter_records=1" in caplog.text
+    assert (
+        "unsent_counter_condition_count=1 unsent_counter_record_count=1" in caplog.text
+    )
     assert "unsent" not in json.dumps(result.structured_content)

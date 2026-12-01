@@ -142,7 +142,8 @@ class Level0RetrievalService:
         by_ref = {record.knowledge_ref: record for record in records}
         conditions = affected = 0
         for entry in capsule.get("knowledge_refs", []):
-            record = by_ref.get(entry["uri"])
+            uri = entry.get("uri") if isinstance(entry, dict) else None
+            record = by_ref.get(uri) if isinstance(uri, str) else None
             if record is None:
                 continue
             count = unsent_counter_conditions(record.counterconditions, request.context)
