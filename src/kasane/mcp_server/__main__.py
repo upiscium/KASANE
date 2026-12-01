@@ -25,16 +25,51 @@ MODEL_ENV = "KASANE_MODEL"
 SESSION_ENV = "KASANE_SESSION"
 SCOPES_ENV = "KASANE_WRITE_SCOPES"
 DEFAULT_SCOPES_ENV = "KASANE_DEFAULT_SCOPES"
+TRANSPORT_ENV = "KASANE_MCP_TRANSPORT"
+HOST_ENV = "KASANE_MCP_HOST"
+PORT_ENV = "KASANE_MCP_PORT"
 DEFAULT_FIXTURE = (
     Path(__file__).resolve().parents[3] / "evaluation/level0/knowledge-fixture.json"
 )
+
+
+def _env_port() -> int:
+    raw = os.environ.get(PORT_ENV, "8000")
+    try:
+        port = int(raw)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535:
+        raise SystemExit(f"kasane-mcp: {PORT_ENV} must be an integer in 1..65535")
+    return port
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kasane-mcp", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    serve = commands.add_parser("serve", help="run the MCP server over stdio")
+    serve = commands.add_parser(
+        "serve", help="run the MCP server (stdio by default, or Streamable HTTP)"
+    )
+    serve.add_argument(
+        "--transport",
+        choices=["stdio", "streamable-http"],
+        default=os.environ.get(TRANSPORT_ENV, "stdio"),
+        help="stdio (default) or stateless Streamable HTTP at /mcp with /health",
+    )
+    serve.add_argument(
+        "--host",
+        default=os.environ.get(HOST_ENV, "127.0.0.1"),
+        help="HTTP bind address (default 127.0.0.1; use 0.0.0.0 only in a container)",
+    )
+    serve.add_argument("--port", type=int, default=_env_port())
+    serve.add_argument(
+        "--allowed-host",
+        action="append",
+        dest="allowed_hosts",
+        help="accepted Host header (repeatable, e.g. 127.0.0.1:18000); enables "
+        "DNS-rebinding protection",
+    )
     serve.add_argument("--vault", default=os.environ.get(VAULT_ENV))
     serve.add_argument("--index", default=os.environ.get(INDEX_ENV))
     serve.add_argument(
@@ -92,6 +127,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     default_scope = _default_scope(parser, args.default_scopes)
     server = build_server(service, write=write, default_scope=default_scope)
+
+    if args.transport == "streamable-http":
+        import uvicorn
+
+        from kasane.mcp_server.http import build_http_app, vault_health
+
+        app = build_http_app(
+            server,
+            vault_health(service),
+            host=args.host,
+            allowed_hosts=args.allowed_hosts,
+        )
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+        return 0
 
     async def run() -> None:
         async with stdio_server() as (read_stream, write_stream):
