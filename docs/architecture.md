@@ -45,7 +45,7 @@ Levels describe observable cost/capability classes, not fixed algorithms:
 | --- | --- |
 | 0 | Deterministic metadata and lexical retrieval. |
 | 1 | Higher-cost retrieval assistance such as reranking or embedding may be used. |
-| 2 | Agentic Librarian reasoning may be used. |
+| 2 | Agentic Librarian reasoning may be used (design record: [`level-2-librarian.md`](level-2-librarian.md)). |
 
 The returned capsule records the highest level used and the escalation path. Implementations may change algorithms inside a level without changing the public contract.
 
