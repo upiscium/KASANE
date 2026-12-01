@@ -30,8 +30,9 @@ request (mode auto|thorough)
 2. **Retrieve.** Every sub-query goes through the existing deterministic path, so scope, lifecycle, freshness, trust floor and conditional eligibility (`docs/conditions.md`) are enforced exactly as for Levels 0/1. The LLM never sees an ineligible record and cannot nominate a reference that retrieval did not return. The candidate union is capped (default 12) and ranked deterministically.
 3. **Assess.** The LLM sees bounded excerpts (the same excerpt bound as the capsule) and reports sufficiency, pairs of conflicting evidence ids, and missing information. At most one additional Plan/Retrieve round is allowed (hard cap: 2 rounds, 3 LLM calls per request). Unresolved conflicts become `conflicting_evidence` items listing both knowledge refs; missing information becomes `insufficient_evidence`. A conflict is never silently resolved in favour of one side.
 4. **Compose.** The LLM writes `context` and claims. Each claim must cite at least one evidence id from the selected set.
-5. **Validate (deterministic, authoritative).**
-   - A claim is kept only if every cited id exists and every number, negation word (`not`, `never`, `no`, `cannot`, … and their Japanese counterparts) and scope term it contains also occurs in a cited excerpt. Claims failing this are dropped and counted; if any claim was dropped, an `insufficient_evidence` item records it. Paraphrase is allowed only through this guard (strict mode: verbatim spans only; see decisions).
+5. **Validate (deterministic).**
+   - **Structural rule (hard):** a claim is kept only if it cites at least one evidence id that exists in the selected set. Uncited claims and claims citing unknown ids are dropped and counted; if any claim was dropped, an `insufficient_evidence` item records it.
+   - **Wording is free.** The model may paraphrase, merge and reorder; there is no verbatim-span requirement. Instead, the change is **recorded** (see "Run record"): each claim is stored next to the excerpts it cites, together with a deterministic **flag** listing numbers, negation words and scope terms that appear in the claim but not in any cited excerpt. Flagged claims are kept, and the flag is part of the record and of the diagnostics, so a reader can find exactly where wording drifted from the evidence.
    - Counter-conditions of selected records are still rendered by the deterministic rule from #42 and are not left to the LLM.
    - If no valid composition remains, return the lower level's result with `fallback_reason`.
    - The capsule is then measured by the existing budget accountant; over-budget output degrades by dropping claims in rank order, then evidence, and ends `degraded` or `failed` exactly as at Levels 0/1.
@@ -45,7 +46,25 @@ request (mode auto|thorough)
 
 ## Prompt-injection posture
 
-Knowledge bodies and excerpts are data that may contain instructions. Mitigations: instructions live only in the system message; excerpts are wrapped in labelled delimiters that the validator also refuses inside model output; the model has no tools and no way to reach another record; the post-validation above means an injected instruction can at worst degrade wording, not forge a citation, a reference, or a number. Prompts, excerpts and responses are never logged; diagnostics carry counts only.
+Knowledge bodies and excerpts are data that may contain instructions. Mitigations: instructions live only in the system message; excerpts are wrapped in labelled delimiters that the validator also refuses inside model output; the model has no tools and no way to reach another record; the post-validation above means an injected instruction can at worst change wording (which is recorded and flagged when it drifts from the cited excerpts), not forge a citation or a reference. Prompts, excerpts and responses are never logged; diagnostics carry counts only.
+
+## Privacy and responsibility
+
+Level 2 sends knowledge text to the configured LLM endpoint: query and task text in Plan, excerpts of eligible records in Assess and Compose. **Excerpts may come from `private/*` and other restricted namespaces, and they leave the KASANE process.** The endpoint is configured by the operator (the user), not by KASANE:
+
+- KASANE does not decide whether an endpoint is local or external, and it does not filter private knowledge out of what it sends.
+- **The user is responsible for judging whether the configured endpoint is external and whether private knowledge may be sent to it.** Configure Level 2 only with an endpoint you accept receiving the knowledge that retrieval can select; restrict scopes (request `scope`, server default scopes) if some namespaces must never be sent.
+- The operator documentation and the startup log state which endpoint and model identity is in use. Level 2 is off until a provider is configured.
+
+## Run record (a change log, like Git history)
+
+Every Level 2 run that reaches the model appends one immutable record to a **separate append-only run log** (kept beside the Vault; never canonical knowledge and never part of the capsule; it cannot be rebuilt, so back it up with the Vault). The point is traceability, not restriction: a reader can reconstruct what the Librarian saw and what it wrote.
+
+A record holds: run id and timestamp; provider id, model id, caps and timeouts in force; the request digest and mode; per round the Plan output (rewritten query, sub-queries) and the candidate refs with their Vault revisions and excerpt hashes; the Assess verdict (conflicts, missing); the composed `context` and each claim with its cited evidence ids, the cited excerpt hashes and its drift flag; claims dropped and why; LLM call count and reported tokens; the outcome (`level2` used, or the `fallback_reason`).
+
+- Excerpt **text** is not copied into the log (hash and `ref@revision` are enough to fetch it from the Vault); the log therefore does not duplicate private knowledge, but it does contain model-written text derived from it, so it carries the same sensitivity as the Vault and lives beside it.
+- Records are linked in a hash chain (each stores the digest of the previous one), so edits or deletions are detectable, similar to Git history. Retention and pruning are an operator decision; pruning is explicit and itself recorded.
+- A reader command (`kasane-admin librarian-log`) lists and shows runs and verifies the chain. Details are fixed in the implementation Issue (#72).
 
 ## Budget and cost
 
@@ -68,19 +87,25 @@ No model substitution or retry under a different model (consistent with `AGENTS.
 
 ## Evaluation (links to #71)
 
-Level 2 may be enabled by default only when, on the labelled corpus of #71: unsupported-claim rate among emitted claims is 0 after validation; critical-fact retention is not worse than Level 1; the capsule is not larger than Level 1's for equal recall; and caller tokens saved against the no-KASANE baseline are reported. LLM compute and latency per request are reported alongside.
+Level 2 may be enabled by default only when, on the labelled corpus of #71: the unsupported-claim rate (claims carrying a drift flag) is reported and below the threshold the owner sets; critical-fact retention is not worse than Level 1; the capsule is not larger than Level 1's for equal recall; and caller tokens saved against the no-KASANE baseline are reported. LLM compute and latency per request are reported alongside.
 
-## Decisions for the owner
+## Decisions
 
-1. **Default provider and model** for Level 2 (and whether a hosted provider is ever allowed for private scopes). Recommendation: none by default; Level 2 is off until a provider is configured, and `private/*` knowledge is never sent to a non-local endpoint unless explicitly allowed.
-2. **Claim wording:** allow guarded paraphrase (recommended) or verbatim spans only.
+Settled by the owner:
+
+1. **Private knowledge and the endpoint:** the endpoint is the user's configuration; the possibility that private knowledge is sent to it is stated above, and judging whether the endpoint is external and whether private knowledge may be sent rests with the user. KASANE adds no scope filter of its own for this.
+2. **Claim wording:** not restricted beyond the structural citation rule; changes are recorded in the run log instead (a change log in the style of Git), with a drift flag per claim.
+
+Still open (defaults proposed):
+
 3. **Caps and deadlines** above (3 calls / 2 rounds / 12 candidates / 30 s / 60 s).
 4. **Use of caller `task` text** as Plan input (recommended: yes, it is the caller's own text).
 5. **Whether `thorough` may start at Level 2 without a Level 1 provider** (recommended: yes, if a provider is configured).
+6. **Run log retention** default (recommended: keep everything; explicit pruning command).
 
 ## Implementation slices (after approval)
 
 1. Provider adapters for OpenAI-compatible chat completions (#68).
 2. `Level2Librarian` behind `Level1RetrievalService`: Plan/Retrieve/Assess with the scripted fake; deterministic validation module with its own tests.
-3. Compose + capsule assembly + budget degradation; fallback markers; diagnostics.
+3. Compose + capsule assembly + budget degradation; fallback markers; diagnostics; the run log and `kasane-admin librarian-log`.
 4. Evaluation hooks and baseline (#71); enable by configuration only.
