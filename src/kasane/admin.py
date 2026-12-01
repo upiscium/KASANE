@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from kasane.conditions import InvalidConditionError, validate_conditions
 from kasane.trust import (
     OPERATOR_ACTOR,
     TrustPolicyConfig,
@@ -43,6 +44,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 VaultRepository(_require_vault(parser, args.vault)), TrustPolicyConfig()
             )
             payload = _dispatch(service, args)
+            if args.command == "conditions-audit":
+                _emit(payload, as_json=args.json)
+                return 1 if payload else 0
     except (TrustRejectedError, VaultError, ValueError, sqlite3.Error, OSError) as exc:
         # Operator input errors and refusals: a message, never a traceback.
         parser.exit(1, f"kasane-admin: {exc}\n")
@@ -63,6 +67,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("status", help="write gates, counts by status, queue size")
     sub.add_parser("queue", help="T2 items awaiting human approval")
+    sub.add_parser(
+        "conditions-audit",
+        help="list stored records whose applies_when/counterconditions are malformed "
+        "(read-only; exits 1 when any is found)",
+    )
 
     approve = sub.add_parser("approve", help="promote a T2 item to canonical")
     approve.add_argument("ref")
@@ -119,6 +128,8 @@ def _dispatch(service: TrustService, args: argparse.Namespace) -> Any:
     command = args.command
     if command == "status":
         return _status(service)
+    if command == "conditions-audit":
+        return _conditions_audit(service)
     if command == "queue":
         return [_queue_item(service, result) for result in service.approval_queue()]
     if command == "approve":
@@ -217,6 +228,24 @@ def _vault_path(value: str | None) -> Path:
     return Path(value).expanduser() if value else default_database_path()
 
 
+def _conditions_audit(service: TrustService) -> list[dict[str, Any]]:
+    """Records whose stored conditions violate the grammar (read-only)."""
+
+    findings: list[dict[str, Any]] = []
+    for record in service.repository.list_knowledge():
+        try:
+            validate_conditions(record.applies_when, record.counterconditions)
+        except InvalidConditionError as error:
+            findings.append(
+                {
+                    "knowledge_ref": record.knowledge_ref,
+                    "status": record.status.value,
+                    "reason": str(error),
+                }
+            )
+    return findings
+
+
 def _status(service: TrustService) -> dict[str, Any]:
     controls = service.repository.write_controls()
     counts = {status.value: 0 for status in KnowledgeStatus}
@@ -287,6 +316,8 @@ def _line(item: dict[str, Any]) -> str:
             f"{item['timestamp']}  {item['actor']:<12} {item['event']:<22} "
             f"{item['knowledge_ref']}@{item['revision']}"
         )
+    if "reason" in item:
+        return f"{item['knowledge_ref']} [{item['status']}]: {item['reason']}"
     return (
         f"{item['tier']}  {item['knowledge_ref']}  [{item['knowledge_type']}] "
         f"{item['title']}\n      successes={item['successes']} "

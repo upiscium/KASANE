@@ -215,7 +215,10 @@ class VaultRepository:
         event_metadata: JsonValue = None,
     ) -> KnowledgeRecord:
         parse_knowledge_ref(draft.knowledge_ref)
-        values = self._draft_values(draft)
+        # Conditions are validated below, and only when this update changes
+        # them, so a record stored with malformed conditions (see
+        # `kasane-admin conditions-audit`) can still be updated otherwise.
+        values = self._draft_values(draft, check_conditions=False)
         timestamp = self._clock()
         with self._transaction() as connection:
             current = self._require_current(
@@ -225,6 +228,17 @@ class VaultRepository:
                 raise InvalidLifecycleTransitionError(
                     "only candidate knowledge may be updated"
                 )
+            stored = connection.execute(
+                "SELECT applies_when_json, counterconditions_json"
+                " FROM knowledge_records WHERE knowledge_ref = ?",
+                (draft.knowledge_ref,),
+            ).fetchone()
+            if (
+                parse_json(stored["applies_when_json"]) != draft.applies_when
+                or parse_json(stored["counterconditions_json"])
+                != draft.counterconditions
+            ):
+                validate_conditions(draft.applies_when, draft.counterconditions)
             new_revision = expected_revision + 1
             cursor = connection.execute(
                 """
@@ -778,14 +792,17 @@ class VaultRepository:
         )
         return int(cursor.lastrowid or 0)
 
-    def _draft_values(self, draft: KnowledgeDraft) -> tuple[Any, ...]:
+    def _draft_values(
+        self, draft: KnowledgeDraft, *, check_conditions: bool = True
+    ) -> tuple[Any, ...]:
         if not draft.knowledge_type.strip() or not draft.title.strip():
             raise ValueError("knowledge_type and title must be non-empty")
         if any(not isinstance(tag, str) or not tag for tag in draft.tags):
             raise ValueError("tags must contain non-empty strings")
         if len(set(draft.tags)) != len(draft.tags):
             raise ValueError("tags must be unique")
-        validate_conditions(draft.applies_when, draft.counterconditions)
+        if check_conditions:
+            validate_conditions(draft.applies_when, draft.counterconditions)
         return (
             draft.knowledge_type,
             draft.title,
