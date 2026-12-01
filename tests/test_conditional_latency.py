@@ -26,3 +26,14 @@ def test_tiny_benchmark_runs_end_to_end() -> None:
         size["mixed_context"]["applicability_excluded"]
         < size["mixed_no_context"]["applicability_excluded"]
     )
+
+
+def test_invalid_arguments_are_rejected() -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        run_benchmark([10], runs=0)
+    with pytest.raises(ValueError):
+        run_benchmark([10, 10], runs=1)
+    with pytest.raises(ValueError):
+        run_benchmark([0], runs=1)

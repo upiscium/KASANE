@@ -9,13 +9,16 @@ latency for three scenarios:
 - ``mixed_context``: the same Vault, request carries a matching ``context``.
 
 Run: ``python -m kasane.evaluation.conditional_latency --sizes 1000 10000``.
-The first retrieval of a Vault builds the derived lexical index and is
-reported separately (``cold_ms``); percentiles cover warm runs.
+The first retrieval of a Vault builds the derived lexical index, so
+``cold_ms`` includes that build only for the first scenario measured on a
+Vault (``unconditional`` and ``mixed_no_context``); for ``mixed_context`` it
+is a warm-index first call. Percentiles cover warm runs.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import platform
 import random
@@ -69,8 +72,8 @@ def generate_records(
         }
         if conditional and index % 2 == 0:
             applies, counters = _CONDITIONS[(index // 2) % len(_CONDITIONS)]
-            record["applies_when"] = applies
-            record["counterconditions"] = counters
+            record["applies_when"] = copy.deepcopy(applies)
+            record["counterconditions"] = copy.deepcopy(counters)
         records.append(record)
     return records
 
@@ -129,6 +132,10 @@ def _measure(
 
 
 def run_benchmark(sizes: list[int], runs: int, seed: int = 0) -> dict[str, Any]:
+    if runs < 1:
+        raise ValueError("runs must be at least 1")
+    if any(size < 1 for size in sizes) or len(set(sizes)) != len(sizes):
+        raise ValueError("sizes must be unique positive integers")
     report: dict[str, Any] = {
         "schema_version": "conditional-latency-v1",
         "runs": runs,
@@ -179,6 +186,7 @@ def main() -> None:
     report = run_benchmark(args.sizes, args.runs, args.seed)
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(text, encoding="utf-8")
     print(text, end="")
 
