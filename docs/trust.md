@@ -56,6 +56,14 @@ Agent identity (`actor`, `session`, `model`) comes from server configuration,
 never from these payloads. It is declared, not authenticated: suitable for a
 single-owner self-hosted Vault, not a security boundary.
 
+Behind a gateway the actor may instead come from a request header that the gateway
+sets after authenticating its client (`--trusted-identity-header`, see
+[`mcp.md`](mcp.md)). The identity is then only as strong as that gateway: KASANE
+believes the header, so the port must be reachable only from the gateway, and
+`block`, `quarantine --actor` and the audit by actor depend on the gateway keeping a
+stable client-to-name mapping (a client re-registered under a new name is a new
+writer to KASANE).
+
 ## Duplicates
 
 A proposal whose lexical similarity (Jaccard over words and CJK bigrams of

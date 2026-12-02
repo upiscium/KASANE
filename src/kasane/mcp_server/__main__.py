@@ -213,12 +213,7 @@ def _gateway_write_access(
             "kasane-mcp: --actor/--session conflict with --trusted-identity-header: "
             "the actor comes from the gateway header\n",
         )
-    scopes = args.write_scopes
-    env_scopes = os.environ.get(SCOPES_ENV)
-    if scopes is None and env_scopes is not None:
-        scopes = [scope.strip() for scope in env_scopes.split(",") if scope.strip()]
-        if not scopes:
-            parser.exit(2, f"kasane-mcp: {SCOPES_ENV} is set but empty\n")
+    scopes = _write_scopes(parser, args)
     return WriteAccess(
         TrustService(repository, policy, write_scopes=scopes),
         identity_header=header,
@@ -248,7 +243,14 @@ def _write_access(
         )
     except ValueError as exc:
         parser.exit(2, f"kasane-mcp: {exc}\n")
-    scopes = args.write_scopes
+    scopes = _write_scopes(parser, args)
+    return WriteAccess(TrustService(repository, policy, write_scopes=scopes), agent)
+
+
+def _write_scopes(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> list[str] | None:
+    scopes: list[str] | None = args.write_scopes
     env_scopes = os.environ.get(SCOPES_ENV)
     if scopes is None and env_scopes is not None:
         scopes = [scope.strip() for scope in env_scopes.split(",") if scope.strip()]
@@ -259,7 +261,7 @@ def _write_access(
                 f"kasane-mcp: {SCOPES_ENV} is set but empty; unset it to allow "
                 "all namespaces or list at least one scope\n",
             )
-    return WriteAccess(TrustService(repository, policy, write_scopes=scopes), agent)
+    return scopes
 
 
 def _require_vault(parser: argparse.ArgumentParser, value: str | None) -> Path:

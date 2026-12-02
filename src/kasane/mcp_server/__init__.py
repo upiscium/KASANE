@@ -8,6 +8,7 @@ Agent identity (actor, session, model) comes from server configuration.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
@@ -135,6 +136,7 @@ class RetrievalBackend(Protocol):
     def retrieve(self, request_value: Mapping[str, Any]) -> Any: ...
 
 
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _IDENTITY_VALUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$")
 
 
@@ -162,6 +164,8 @@ class WriteAccess:
             )
         if gateway and (not self.identity_header or not self.model):
             raise ValueError("gateway identity needs a header name and a model")
+        if gateway and not _HEADER_NAME.fullmatch(self.identity_header or ""):
+            raise ValueError("invalid identity header name")
 
     def resolve(self, headers: Mapping[str, str] | None) -> AgentContext:
         """The identity for one call; ``ValueError`` when it cannot be trusted."""
@@ -169,6 +173,8 @@ class WriteAccess:
         if self.agent is not None:
             return self.agent
         assert self.identity_header is not None and self.model is not None
+        if headers is None:
+            _warn_no_headers(self.identity_header)
         value = (headers or {}).get(self.identity_header)
         if value is None:
             raise ValueError(f"missing {self.identity_header} header")
@@ -361,6 +367,17 @@ def _signal_handler(
         return _structured(result.summary())
 
     return handle
+
+
+@functools.cache
+def _warn_no_headers(header: str) -> None:
+    """Once per header name: gateway identity found no request headers at all."""
+
+    LOGGER.warning(
+        "gateway identity mode (%s) saw a call without HTTP request headers "
+        "(stdio, or a transport that does not expose them); writes are refused",
+        header,
+    )
 
 
 def _request_headers(ctx: ServerRequestContext[Any]) -> Mapping[str, str] | None:

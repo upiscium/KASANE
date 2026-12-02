@@ -273,3 +273,31 @@ def test_cli_requires_allow_write(tmp_path: Path) -> None:
         )
 
     assert exit_info.value.code == 2
+
+
+def test_header_name_is_validated_where_it_is_owned(tmp_path: Path) -> None:
+    trust = TrustService(VaultRepository(tmp_path / "v.db"))
+
+    for bad in ("bad name", "x" * 65, "a/b"):
+        with pytest.raises(ValueError):
+            WriteAccess(trust, identity_header=bad, model="m")
+
+
+def test_missing_request_headers_are_logged_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from kasane.mcp_server import _warn_no_headers
+
+    _warn_no_headers.cache_clear()
+    access = WriteAccess(
+        TrustService(VaultRepository(tmp_path / "v.db")),
+        identity_header="X-Once-Check",
+        model="m",
+    )
+
+    with caplog.at_level("WARNING", logger="kasane.mcp"):
+        for _ in range(3):
+            with pytest.raises(ValueError):
+                access.resolve(None)
+
+    assert caplog.text.count("gateway identity mode (X-Once-Check)") == 1
