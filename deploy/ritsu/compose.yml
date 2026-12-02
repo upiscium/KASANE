@@ -1,0 +1,89 @@
+# KASANE as an MCP server behind RITSU (upiscium/RITSU).
+#
+# Copy this directory to a stack directory (see docs/ritsu.md; prepare-stack.sh does
+# it and adds the source), copy .env.example to .env, then register the candidates
+# in RITSU. Everything here passes RITSU's compose policy: no privileged mode, no
+# cap_add, no devices, no docker.sock, no bind mount outside the stack directory,
+# build context inside the stack directory.
+#
+# `kasane` is read-only. The optional `kasane-writer` (profile `write`) can write and
+# runs under ONE fixed writer identity from its configuration; RITSU clients that
+# should write reach it through its own endpoint. Both share the `kasane-data` volume
+# (one SQLite Vault; WAL allows concurrent readers and a writer).
+services:
+  kasane:
+    build: .
+    image: kasane-mcp:local
+    environment:
+      KASANE_DEFAULT_SCOPES: ${KASANE_DEFAULT_SCOPES:-global}
+    command:
+      - kasane-mcp
+      - serve
+      - --transport
+      - streamable-http
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --allowed-host
+      - 127.0.0.1:${KASANE_PORT:-18100}
+    ports:
+      - "127.0.0.1:${KASANE_PORT:-18100}:8000"
+    volumes:
+      - kasane-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    labels:
+      ritsu.mcp.enable: "true"
+      ritsu.mcp.name: "kasane"
+      ritsu.mcp.endpoint: "kasane"
+      ritsu.mcp.upstream: "http://127.0.0.1:${KASANE_PORT:-18100}/mcp"
+
+  kasane-writer:
+    profiles: ["write"]
+    build: .
+    image: kasane-mcp:local
+    environment:
+      KASANE_DEFAULT_SCOPES: ${KASANE_DEFAULT_SCOPES:-global}
+    command:
+      - kasane-mcp
+      - serve
+      - --transport
+      - streamable-http
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --allowed-host
+      - 127.0.0.1:${KASANE_WRITER_PORT:-18101}
+      - --allow-write
+      - --actor
+      - ${KASANE_WRITER_ACTOR:-ritsu-agent}
+      - --model
+      - ${KASANE_WRITER_MODEL:-unspecified}
+      - --session
+      - ${KASANE_WRITER_ACTOR:-ritsu-agent}
+    ports:
+      - "127.0.0.1:${KASANE_WRITER_PORT:-18101}:8000"
+    volumes:
+      - kasane-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    labels:
+      ritsu.mcp.enable: "true"
+      ritsu.mcp.name: "kasane-writer"
+      ritsu.mcp.endpoint: "kasane-writer"
+      ritsu.mcp.upstream: "http://127.0.0.1:${KASANE_WRITER_PORT:-18101}/mcp"
+
+volumes:
+  kasane-data:

@@ -9,6 +9,7 @@ calling model spends as little context and reasoning as possible on knowledge
 lookup.
 
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
+- Status against Issue #3 (what is done, what is not): [`docs/status.md`](docs/status.md)
 - Wire contracts (SSOT): [`schemas/`](schemas/)
 - Vault Core: [`docs/vault-core.md`](docs/vault-core.md)
 - Level 0 retrieval: [`docs/level-0-retrieval.md`](docs/level-0-retrieval.md)
