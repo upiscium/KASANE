@@ -334,13 +334,21 @@ def test_the_extra_retrieval_round_is_skipped_after_the_deadline() -> None:
     assert result.fallback_reason is None and result.diagnostics.rounds == 1
 
 
-def test_the_call_cap_is_enforced() -> None:
-    with pytest.raises(ValueError):
-        LibrarianConfig(max_calls=1)
-    with pytest.raises(ValueError):
-        LibrarianConfig(max_rounds=0)
-    with pytest.raises(ValueError):
-        LibrarianConfig(deadline_seconds=0)
+def test_config_bounds_are_enforced() -> None:
+    cases: list[dict[str, Any]] = [
+        {"max_calls": 1},
+        {"max_calls": 11},
+        {"max_rounds": 0},
+        {"max_rounds": 6},
+        {"max_candidates": 0},
+        {"max_candidates": 51},
+        {"deadline_seconds": 0},
+        {"call_timeout_seconds": -1},
+    ]
+    for bad in cases:
+        with pytest.raises(ValueError):
+            LibrarianConfig(**bad)
+    LibrarianConfig(max_calls=10, max_rounds=5, max_candidates=50)
 
 
 def test_excerpt_delimiters_are_neutralised_and_excerpts_are_bounded() -> None:
@@ -400,3 +408,50 @@ def test_parse_assessment_maps_ids_to_refs() -> None:
     assert parsed.missing == ("more",)
     with pytest.raises(LLMValidationError):
         parse_assessment("{}", refs)
+
+
+def test_no_candidates_skips_assess_and_spends_no_call() -> None:
+    librarian, provider, _ = make([plan("q")], {})
+
+    result = librarian.run("x")
+
+    assert result.fallback_reason is None
+    assert result.candidates == ()
+    assert result.assessment is not None and not result.assessment.sufficient
+    assert result.diagnostics.llm_calls == 1 == len(provider.requests)
+
+
+def test_the_candidate_cap_holds_across_retrieval_rounds() -> None:
+    table = {"q": [cand("a"), cand("b")], "more": [cand("c"), cand("d")]}
+    librarian, _, _ = make(
+        [plan("q"), assess(False, missing=["more"])], table, max_candidates=3
+    )
+
+    result = librarian.run("x")
+
+    assert [c.knowledge_ref.rsplit("/", 1)[1] for c in result.candidates] == [
+        "a",
+        "b",
+        "c",
+    ]
+    assert result.diagnostics.rounds == 2
+
+
+def test_the_newer_revision_of_a_repeated_record_wins_in_place() -> None:
+    old = Candidate("vault://global/a", "1", "A", "old text")
+    new = Candidate("vault://global/a", "2", "A", "new text")
+    other = cand("b")
+    librarian, _, _ = make(
+        [plan("q", ["r"]), assess()], {"q": [old, other], "r": [new]}
+    )
+
+    result = librarian.run("x")
+
+    assert [
+        (c.knowledge_ref.rsplit("/", 1)[1], c.revision) for c in result.candidates
+    ] == [
+        ("a", "2"),
+        ("b", "1"),
+    ]
+    stale_first = make([plan("q", ["r"]), assess()], {"q": [new], "r": [old]})[0]
+    assert stale_first.run("x").candidates[0].revision == "2"

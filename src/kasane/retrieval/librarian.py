@@ -64,8 +64,12 @@ class LibrarianConfig:
     assess_max_output_tokens: int = 600
 
     def __post_init__(self) -> None:
-        if self.max_calls < 2 or self.max_rounds < 1 or self.max_candidates < 1:
-            raise ValueError("caps must allow a plan and an assess call")
+        if not 2 <= self.max_calls <= 10:
+            raise ValueError("max_calls must be in 2..10 (plan and assess at least)")
+        if not 1 <= self.max_rounds <= 5:
+            raise ValueError("max_rounds must be in 1..5")
+        if not 1 <= self.max_candidates <= 50:
+            raise ValueError("max_candidates must be in 1..50")
         if self.deadline_seconds <= 0 or self.call_timeout_seconds <= 0:
             raise ValueError("deadlines must be positive")
 
@@ -168,7 +172,12 @@ class Librarian:
             candidates = self._retrieve(
                 [plan.rewritten_query, *plan.sub_queries], candidates
             )
-            assessment = self._assess(plan, candidates, deadline, diagnostics)
+            if candidates:
+                assessment = self._assess(plan, candidates, deadline, diagnostics)
+            else:
+                # Nothing eligible was found: there is nothing for the model to
+                # judge, so no call is spent; the caller reports insufficient evidence.
+                assessment = Assessment(sufficient=False, conflicts=(), missing=())
             if (
                 assessment.missing
                 and diagnostics.rounds < self._config.max_rounds
@@ -250,14 +259,19 @@ class Librarian:
         self, queries: Sequence[str], seen: list[Candidate]
     ) -> list[Candidate]:
         merged = list(seen)
-        known = {c.knowledge_ref for c in merged}
+        position = {c.knowledge_ref: i for i, c in enumerate(merged)}
         for query in queries:
             for candidate in self._retriever(query):
-                if candidate.knowledge_ref in known:
+                at = position.get(candidate.knowledge_ref)
+                if at is not None:
+                    # The same record at another revision: keep the newer one,
+                    # in the position the record already had.
+                    if _revision(candidate) > _revision(merged[at]):
+                        merged[at] = candidate
                     continue
                 if len(merged) >= self._config.max_candidates:
                     return merged
-                known.add(candidate.knowledge_ref)
+                position[candidate.knowledge_ref] = len(merged)
                 merged.append(candidate)
         return merged
 
@@ -312,6 +326,13 @@ _ASSESS_SYSTEM = (
     'missing information"]}. Report a conflict only when two evidence items '
     "state incompatible things. " + _RULES
 )
+
+
+def _revision(candidate: Candidate) -> int:
+    try:
+        return int(candidate.revision)
+    except ValueError:
+        return -1
 
 
 def _quote(text: str, limit: int) -> str:
