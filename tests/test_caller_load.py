@@ -175,3 +175,46 @@ def test_long_runbooks_expose_the_excerpt_gap(tmp_path: Path) -> None:
         for t in long_tasks
         if t["baseline_bytes"]
     )
+
+
+def test_a_fact_cannot_match_across_two_parts_of_the_capsule() -> None:
+    text = capsule_text(
+        capsule(
+            context="Rotate keys, do not",
+            evidence=[
+                {"id": "e", "knowledge_ref": "k", "excerpt": "restart the service"}
+            ],
+        )
+    )
+
+    assert fact_retention([{"id": "f", "needles": ["do not restart"]}], text) == 0.0
+    joined = capsule_text(capsule(context="do not restart the service", evidence=[]))
+    assert fact_retention([{"id": "f", "needles": ["do not restart"]}], joined) == 1.0
+
+
+def test_a_claim_without_citations_has_every_checked_term_flagged() -> None:
+    cap = capsule(
+        critical_facts=[
+            {
+                "id": "l2-1",
+                "statement": "Keep 30 days",
+                "evidence_refs": [],
+                "knowledge_refs": [],
+            }
+        ]
+    )
+
+    assert claim_drift(cap) == (1, 1)  # the excerpt says 30 days, but it is not cited
+
+
+def test_no_match_needs_a_failed_capsule() -> None:
+    from kasane.evaluation.caller_load import _no_match_correct
+
+    no_match = {"expected_no_match": True}
+    assert _no_match_correct(no_match, {"status": "failed"}, [])
+    assert not _no_match_correct(no_match, {"status": "complete"}, [])
+    assert not _no_match_correct(no_match, {"status": "failed"}, ["vault://global/x"])
+    assert _no_match_correct(
+        {"expected_no_match": False}, {"status": "complete"}, ["r"]
+    )
+    assert not _no_match_correct({"expected_no_match": False}, {"status": "failed"}, [])

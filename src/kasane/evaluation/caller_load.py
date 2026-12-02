@@ -62,7 +62,8 @@ def capsule_text(capsule: dict[str, Any]) -> str:
     for field in CLAIM_FIELDS:
         parts.extend(str(c.get("statement", "")) for c in capsule.get(field, []))
     parts.extend(str(e.get("excerpt", "")) for e in capsule.get("evidence", []))
-    return _normalize("\n".join(parts))
+    # A separator no needle contains, so a fact cannot match across two parts.
+    return " \u2016 ".join(_normalize(part) for part in parts)
 
 
 def _normalize(text: str) -> str:
@@ -120,6 +121,23 @@ def baseline_bytes(corpus: dict[str, Any], task: dict[str, Any]) -> int:
     return total
 
 
+def _no_match_correct(
+    task: dict[str, Any], capsule: dict[str, Any], refs: list[str]
+) -> bool:
+    """A no-match task needs a truthful failed capsule, not merely no refs.
+
+    (A failed capsule never carries refs, so ``not refs`` alone could not fail.)
+    """
+
+    if task["expected_no_match"]:
+        return not refs and capsule.get("status") == "failed"
+    return bool(refs)
+
+
+def _ratio(numerator: int, denominator: int) -> float | None:
+    return round(numerator / denominator, 6) if denominator else None
+
+
 def _mean(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 6) if values else None
 
@@ -136,7 +154,12 @@ def evaluate(corpus: dict[str, Any], retrieve: Retrieve) -> dict[str, Any]:
         expected = task["expected_relevant_refs"]
         recovered = [r for r in refs if r in expected]
         claims, flagged = claim_drift(capsule)
-        capsule_bytes = len(json.dumps(capsule, sort_keys=True).encode("utf-8"))
+        # The compact form the budget accountant measures (budget.accounting_payload).
+        capsule_bytes = len(
+            json.dumps(
+                capsule, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")
+        )
         selected_source = sum(bodies.get(r, 0) for r in refs)
         per_task.append(
             {
@@ -146,7 +169,7 @@ def evaluate(corpus: dict[str, Any], retrieve: Retrieve) -> dict[str, Any]:
                 "selected_refs": refs,
                 "expected_relevant_refs": expected,
                 "recall": len(set(recovered)) / len(expected) if expected else None,
-                "no_match_correct": (not refs) == bool(task["expected_no_match"]),
+                "no_match_correct": _no_match_correct(task, capsule, refs),
                 "critical_fact_retention": fact_retention(
                     task["critical_facts"], capsule_text(capsule)
                 ),
@@ -182,6 +205,14 @@ def evaluate(corpus: dict[str, Any], retrieve: Retrieve) -> dict[str, Any]:
             ),
             "mean_bytes_saved_ratio": _mean(
                 [1 - t["capsule_bytes"] / t["baseline_bytes"] for t in answered]
+            ),
+            "aggregate_compression_ratio": _ratio(
+                sum(t["capsule_bytes"] for t in answered if t["selected_source_bytes"]),
+                sum(
+                    t["selected_source_bytes"]
+                    for t in answered
+                    if t["selected_source_bytes"]
+                ),
             ),
             "mean_compression_ratio": _mean(
                 [

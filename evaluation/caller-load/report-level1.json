@@ -2,11 +2,12 @@
   "dataset_version": "caller-load-1",
   "level": 1,
   "metrics": {
+    "aggregate_compression_ratio": 0.761693,
     "critical_fact_retention": 0.78125,
     "mean_baseline_bytes": 3257.25,
-    "mean_bytes_saved_ratio": -3.800114,
-    "mean_capsule_bytes": 1624.0,
-    "mean_compression_ratio": 4.401768,
+    "mean_bytes_saved_ratio": -3.498668,
+    "mean_capsule_bytes": 1531.777778,
+    "mean_compression_ratio": 4.122815,
     "model_claims": 0,
     "no_match_accuracy": 1.0,
     "relevant_recall": 0.916667,
@@ -16,7 +17,7 @@
     {
       "ambiguous_without_task": true,
       "baseline_bytes": 8923,
-      "capsule_bytes": 2335,
+      "capsule_bytes": 2217,
       "critical_fact_retention": 0.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -37,7 +38,7 @@
     {
       "ambiguous_without_task": true,
       "baseline_bytes": 8923,
-      "capsule_bytes": 2335,
+      "capsule_bytes": 2217,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -58,7 +59,7 @@
     {
       "ambiguous_without_task": true,
       "baseline_bytes": 8923,
-      "capsule_bytes": 2335,
+      "capsule_bytes": 2217,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -79,7 +80,7 @@
     {
       "ambiguous_without_task": true,
       "baseline_bytes": 644,
-      "capsule_bytes": 2075,
+      "capsule_bytes": 1960,
       "critical_fact_retention": 0.6666666666666666,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -102,7 +103,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 150,
-      "capsule_bytes": 992,
+      "capsule_bytes": 927,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -121,7 +122,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 3023,
-      "capsule_bytes": 1659,
+      "capsule_bytes": 1568,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -141,7 +142,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 112,
-      "capsule_bytes": 970,
+      "capsule_bytes": 905,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -160,7 +161,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 132,
-      "capsule_bytes": 2077,
+      "capsule_bytes": 1962,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -181,7 +182,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 3241,
-      "capsule_bytes": 2254,
+      "capsule_bytes": 2133,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -202,7 +203,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 294,
-      "capsule_bytes": 1496,
+      "capsule_bytes": 1411,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -222,7 +223,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 3023,
-      "capsule_bytes": 1607,
+      "capsule_bytes": 1516,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -242,7 +243,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 101,
-      "capsule_bytes": 1282,
+      "capsule_bytes": 1197,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -263,7 +264,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 52,
-      "capsule_bytes": 1091,
+      "capsule_bytes": 1017,
       "critical_fact_retention": 1.0,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -282,7 +283,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 52,
-      "capsule_bytes": 676,
+      "capsule_bytes": 619,
       "critical_fact_retention": null,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [],
@@ -297,7 +298,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 2920,
-      "capsule_bytes": 1186,
+      "capsule_bytes": 1115,
       "critical_fact_retention": 0.25,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -316,7 +317,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 3023,
-      "capsule_bytes": 1659,
+      "capsule_bytes": 1568,
       "critical_fact_retention": 0.25,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -336,7 +337,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 8632,
-      "capsule_bytes": 2527,
+      "capsule_bytes": 2404,
       "critical_fact_retention": 0.3333333333333333,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [
@@ -357,7 +358,7 @@
     {
       "ambiguous_without_task": false,
       "baseline_bytes": 0,
-      "capsule_bytes": 676,
+      "capsule_bytes": 619,
       "critical_fact_retention": null,
       "drift_flagged_claims": 0,
       "expected_relevant_refs": [],
