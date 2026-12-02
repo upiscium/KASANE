@@ -140,7 +140,9 @@ def test_evaluate_scores_an_empty_retriever_as_zero() -> None:
 
     def empty(request: dict[str, Any]) -> Any:
         return SimpleNamespace(
-            artifact=capsule(context="", evidence=[], knowledge_refs=[])
+            artifact=capsule(
+                status="failed", context="", evidence=[], knowledge_refs=[]
+            )
         )
 
     report = evaluate(corpus, empty)
