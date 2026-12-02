@@ -63,6 +63,13 @@ class RetrievalDiagnostics:
     # did not send (such a counter-condition cannot match; see #42/#56).
     unsent_counter_condition_count: int = 0
     unsent_counter_record_count: int = 0
+    # Level 2 (internal, never in the capsule; see docs/level-2-librarian.md).
+    llm_call_count: int = 0
+    llm_input_tokens: int = 0
+    llm_output_tokens: int = 0
+    librarian_rounds: int = 0
+    librarian_plan_used_task: bool = False
+    claims_dropped: int = 0
 
 
 @dataclass(frozen=True)

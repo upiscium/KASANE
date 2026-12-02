@@ -7,15 +7,17 @@ import os
 import re
 import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import anyio
 from mcp.server.stdio import stdio_server
 
 from kasane.mcp_server import WriteAccess, build_server
+from kasane.retrieval.llm import LLMValidationError
+from kasane.retrieval.openai_llm import llm_provider_from_env
 from kasane.retrieval.request import parse_retrieval_request
-from kasane.retrieval.service import Level0RetrievalService
+from kasane.retrieval.service import Level0RetrievalService, Level1RetrievalService
 from kasane.trust import AgentContext, TrustPolicyConfig, TrustService
 from kasane.vault.repository import VaultRepository
 
@@ -141,7 +143,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         _write_access(parser, args, repository, policy) if args.allow_write else None
     )
     default_scope = _default_scope(parser, args.default_scopes)
-    server = build_server(service, write=write, default_scope=default_scope)
+    backend = _retrieval_backend(parser, service)
+    server = build_server(backend, write=write, default_scope=default_scope)
 
     if args.transport == "streamable-http":
         import uvicorn
@@ -165,6 +168,33 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     anyio.run(run)
     return 0
+
+
+def _retrieval_backend(
+    parser: argparse.ArgumentParser,
+    level0: Level0RetrievalService,
+    environ: Mapping[str, str] | None = None,
+) -> Level0RetrievalService | Level1RetrievalService:
+    """Level 0, or the Level 2 capable service when an LLM endpoint is configured.
+
+    Level 2 is off unless ``KASANE_LLM_BASE_URL`` and ``KASANE_LLM_MODEL`` are
+    set (docs/llm-provider.md).  The operator is told at startup where knowledge
+    text can be sent; judging whether that endpoint is acceptable is theirs.
+    """
+
+    try:
+        provider = llm_provider_from_env(os.environ if environ is None else environ)
+    except LLMValidationError as exc:
+        parser.exit(2, f"kasane-mcp: invalid LLM configuration: {exc}\n")
+    if provider is None:
+        return level0
+    print(
+        f"kasane-mcp: Level 2 enabled with provider {provider.provider_id}, model "
+        f"{provider.model_id}; modes auto/thorough may send knowledge text, including "
+        "private knowledge, to this endpoint (docs/level-2-librarian.md)",
+        file=sys.stderr,
+    )
+    return Level1RetrievalService(level0, llm_provider=provider)
 
 
 def _default_scope(

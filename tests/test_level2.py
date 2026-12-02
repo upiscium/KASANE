@@ -1,0 +1,467 @@
+"""Level 2: capsule assembly and wiring into retrieve() (#84)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from kasane.contracts import validate_contract
+from kasane.evaluation.caller_load import load_corpus
+from kasane.evaluation.level0 import _store_records
+from kasane.retrieval import Level1RetrievalService
+from kasane.retrieval.budget import BudgetAccountant
+from kasane.retrieval.fake_embeddings import DeterministicEmbeddingProvider
+from kasane.retrieval.fake_llm import ScriptedLLMProvider
+from kasane.retrieval.level2 import assemble_level2
+from kasane.retrieval.librarian import (
+    Assessment,
+    Candidate,
+    ComposedClaim,
+    Composition,
+    Conflict,
+    LibrarianConfig,
+    LibrarianDiagnostics,
+    LibrarianResult,
+)
+from kasane.retrieval.request import parse_retrieval_request
+from kasane.retrieval.rerank import DeterministicRerankProvider
+from kasane.retrieval.service import Level0RetrievalService
+from kasane.vault.repository import VaultRepository
+
+CORPUS = load_corpus(
+    Path(__file__).resolve().parents[1] / "evaluation/caller-load/corpus.json"
+)
+TLS = "vault://global/ops/tls-certificate-rotation"
+API = "vault://global/ops/api-key-rotation"
+DB = "vault://global/ops/database-credential-rotation"
+
+
+@pytest.fixture
+def repository(tmp_path: Path) -> VaultRepository:
+    repo = VaultRepository(tmp_path / "vault.db")
+    _store_records(repo, CORPUS["records"])
+    return repo
+
+
+def request(
+    query: str = "rotate", mode: str = "thorough", **budget: int
+) -> dict[str, Any]:
+    return {
+        "schema_version": "0.1",
+        "query": query,
+        "scope": ["global", "project/service-a", "project/service-b"],
+        "mode": mode,
+        "min_trust": "T3",
+        "budget": {
+            "max_tokens": 4000,
+            "max_bytes": 16000,
+            "max_evidence_items": 3,
+            **budget,
+        },
+    }
+
+
+def plan(query: str = "TLS certificate rotation") -> str:
+    return json.dumps({"rewritten_query": query, "sub_queries": []})
+
+
+def assess(sufficient: bool = True, conflicts: Any = (), missing: Any = ()) -> str:
+    return json.dumps(
+        {
+            "sufficient": sufficient,
+            "conflicts": list(conflicts),
+            "missing": list(missing),
+        }
+    )
+
+
+def compose(
+    claims: Any = (), context: str = "Rotate TLS certificates every 90 days."
+) -> str:
+    return json.dumps({"context": context, "claims": list(claims)})
+
+
+def claim(
+    statement: str, ids: Any = ("e1",), kind: str = "critical_fact"
+) -> dict[str, Any]:
+    return {"kind": kind, "statement": statement, "evidence_ids": list(ids)}
+
+
+def thorough(
+    repository: VaultRepository, tmp_path: Path, script: list[Any] | None
+) -> tuple[Level1RetrievalService, ScriptedLLMProvider | None]:
+    provider = None if script is None else ScriptedLLMProvider(script)
+    return (
+        Level1RetrievalService(
+            repository,
+            llm_provider=provider,
+            librarian_config=LibrarianConfig(),
+        ),
+        provider,
+    )
+
+
+def auto(
+    repository: VaultRepository, tmp_path: Path, script: list[Any]
+) -> tuple[Level1RetrievalService, ScriptedLLMProvider]:
+    provider = ScriptedLLMProvider(script)
+    return (
+        Level1RetrievalService(
+            repository,
+            semantic_index_path=tmp_path / "semantic.db",
+            embedding_provider=DeterministicEmbeddingProvider(),
+            rerank_provider=DeterministicRerankProvider(),
+            llm_provider=provider,
+        ),
+        provider,
+    )
+
+
+def test_thorough_without_level1_runs_level2_with_path_0_2(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [
+        plan(),
+        assess(),
+        compose([claim("TLS certificates rotate every 90 days", ["e1"])]),
+    ]
+    service, provider = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request())
+
+    capsule = result.artifact
+    validate_contract("context-capsule.schema.json", capsule)
+    assert (capsule["retrieval"]["level"], capsule["retrieval"]["path"]) == (2, [0, 2])
+    assert capsule["retrieval"]["mode"] == "thorough"
+    assert capsule["context"] == "Rotate TLS certificates every 90 days."
+    (fact,) = capsule["critical_facts"]
+    assert fact["id"] == "l2-1" and fact["evidence_refs"] == ["evidence-1"]
+    assert capsule["knowledge_refs"][0]["uri"] == TLS
+    assert len(provider.requests) == 3 if provider else False
+    d = result.diagnostics
+    assert (d.level, d.path, d.llm_call_count, d.librarian_rounds) == (2, (0, 2), 3, 1)
+
+
+def test_auto_with_level1_reaches_level2_with_path_0_1_2(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [plan(), assess(), compose([claim("rotate every 90 days")])]
+    service, _ = auto(repository, tmp_path, script)
+
+    result = service.retrieve(request(mode="auto", max_evidence_items=1))
+
+    validate_contract("context-capsule.schema.json", result.artifact)
+    retrieval = result.artifact["retrieval"]
+    assert (retrieval["mode"], retrieval["level"], retrieval["path"]) == (
+        "auto",
+        2,
+        [0, 1, 2],
+    )
+
+
+def test_auto_does_not_call_the_model_when_level0_is_sufficient(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, provider = auto(repository, tmp_path, [plan()])
+
+    result = service.retrieve(request("retry failed requests", mode="auto"))
+
+    assert result.artifact["retrieval"]["level"] == 0
+    assert provider.requests == []
+
+
+@pytest.mark.parametrize(
+    ("script", "reason"),
+    [
+        (["not json"], "level2_invalid_output"),
+        ([RuntimeError("HTTP 500")], "level2_provider_failure"),
+        ([TimeoutError("slow")], "level2_deadline"),
+        ([plan("zzqq nothing matches")], "level2_no_candidates"),
+        ([plan(), assess(), "not json"], "level2_invalid_output"),
+    ],
+)
+def test_every_fallback_returns_the_lower_level_unchanged(
+    repository: VaultRepository, tmp_path: Path, script: list[Any], reason: str
+) -> None:
+    service, _ = thorough(repository, tmp_path, script)
+    plain = Level0RetrievalService(repository).retrieve(request())
+
+    result = service.retrieve(request())
+
+    assert result.artifact["retrieval"]["level"] == 0
+    assert result.artifact["retrieval"]["path"] == [0]
+    assert result.artifact["knowledge_refs"] == plain.artifact["knowledge_refs"]
+    assert result.diagnostics.fallback_reason == reason
+
+
+def test_a_level2_fallback_after_level1_keeps_the_level1_capsule(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, _ = auto(repository, tmp_path, ["not json"])
+
+    result = service.retrieve(request(mode="auto", max_evidence_items=1))
+
+    assert (
+        result.artifact["retrieval"]["level"],
+        result.artifact["retrieval"]["path"],
+    ) == (1, [0, 1])
+    assert result.diagnostics.fallback_reason == "level2_invalid_output"
+
+
+def test_without_an_llm_provider_level2_is_never_attempted(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, _ = thorough(repository, tmp_path, None)
+
+    result = service.retrieve(request())
+
+    assert result.artifact["retrieval"]["level"] == 0
+    assert result.diagnostics.fallback_reason == "level1_provider_unavailable"
+
+
+def test_auto_without_level1_does_not_enter_level2(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, provider = thorough(repository, tmp_path, [plan()])
+
+    result = service.retrieve(request(mode="auto"))
+
+    assert result.artifact["retrieval"]["level"] == 0
+    assert result.diagnostics.fallback_reason == "level1_provider_unavailable"
+    assert provider is not None and provider.requests == []
+
+
+def test_a_budget_that_cannot_hold_level2_falls_back(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    long_context = "x" * 1500
+    script = [plan(), assess(), compose(context=long_context)]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request(max_tokens=400, max_bytes=1500))
+
+    assert result.artifact["retrieval"]["level"] == 0
+    assert result.diagnostics.fallback_reason == "level2_budget"
+
+
+def test_dropped_claims_become_insufficient_evidence_and_degrade(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [
+        plan(),
+        assess(),
+        compose([claim("kept", ["e1"]), claim("uncited", ["e9"])]),
+    ]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request())
+
+    capsule = result.artifact
+    validate_contract("context-capsule.schema.json", capsule)
+    assert capsule["status"] == "degraded"
+    assert [c["statement"] for c in capsule["critical_facts"]] == ["kept"]
+    item = next(u for u in capsule["unresolved"] if u["id"] == "l2-claims")
+    assert (
+        item["kind"] == "insufficient_evidence"
+        and "1 model-written claim" in item["question"]
+    )
+    assert result.diagnostics.claims_dropped == 1
+
+
+# -- assembly unit tests ------------------------------------------------------
+def lib_result(
+    records: list[Any],
+    claims: list[ComposedClaim],
+    *,
+    assessment: Assessment | None = None,
+    dropped: int = 0,
+) -> LibrarianResult:
+    cands = tuple(
+        Candidate(r.knowledge_ref, str(r.revision), r.title, r.body[:80])
+        for r in records
+    )
+    return LibrarianResult(
+        cands,
+        None,
+        assessment or Assessment(True, (), ()),
+        LibrarianDiagnostics(llm_calls=3, rounds=1),
+        Composition("Synthesis.", tuple(claims), dropped),
+    )
+
+
+def assemble(
+    repository: VaultRepository,
+    refs: list[str],
+    result_claims: list[ComposedClaim],
+    *,
+    assessment: Assessment | None = None,
+    dropped: int = 0,
+    **budget: Any,
+) -> tuple[dict[str, Any] | None, int]:
+    level0 = Level0RetrievalService(repository)
+    req = parse_retrieval_request(request(**budget))
+    records = [repository.get_knowledge(r) for r in refs]
+    result = lib_result(records, result_claims, assessment=assessment, dropped=dropped)
+    capsule, _, selected = assemble_level2(
+        level0, req, records, result, (0, 2), BudgetAccountant(req, {})
+    )
+    return capsule, selected
+
+
+def test_conflicts_are_reported_with_both_evidence_refs_and_never_resolved(
+    repository: VaultRepository,
+) -> None:
+    a, b = "vault://project/service-a/cache-ttl", "vault://project/service-b/cache-ttl"
+    assessment = Assessment(False, (Conflict((a, b), "300 vs 60 seconds"),), ())
+
+    capsule, _ = assemble(repository, [a, b], [], assessment=assessment)
+
+    assert capsule is not None
+    validate_contract("context-capsule.schema.json", capsule)
+    (item,) = [u for u in capsule["unresolved"] if u["kind"] == "conflicting_evidence"]
+    assert item["evidence_refs"] == ["evidence-1", "evidence-2"]
+    assert "300 vs 60" in item["question"]
+    assert capsule["retrieval"]["terminal_reason"] == "conflict"
+
+
+def test_a_conflict_is_hidden_when_one_side_is_cut_by_the_evidence_cap(
+    repository: VaultRepository,
+) -> None:
+    a, b = "vault://project/service-a/cache-ttl", "vault://project/service-b/cache-ttl"
+    assessment = Assessment(True, (Conflict((a, b), "x"),), ())
+
+    capsule, selected = assemble(
+        repository, [a, b], [], assessment=assessment, max_evidence_items=1
+    )
+
+    assert capsule is not None and selected == 1
+    assert not [u for u in capsule["unresolved"] if u["kind"] == "conflicting_evidence"]
+    assert capsule["status"] == "degraded"
+
+
+def test_missing_information_is_reported_and_marks_the_reason(
+    repository: VaultRepository,
+) -> None:
+    assessment = Assessment(False, (), ("rotation of ssh keys",))
+
+    capsule, _ = assemble(repository, [TLS], [], assessment=assessment)
+
+    assert capsule is not None
+    item = next(u for u in capsule["unresolved"] if u["id"] == "missing-1")
+    assert "rotation of ssh keys" in item["question"]
+    assert capsule["retrieval"]["terminal_reason"] == "insufficient_evidence"
+
+
+def test_claims_keep_only_citations_that_survive_the_evidence_cap(
+    repository: VaultRepository,
+) -> None:
+    claims = [
+        ComposedClaim("critical_fact", "both", ("e1", "e2")),
+        ComposedClaim("pitfall", "second only", ("e2",)),
+    ]
+
+    capsule, selected = assemble(repository, [TLS, API], claims, max_evidence_items=1)
+
+    assert capsule is not None and selected == 1
+    validate_contract("context-capsule.schema.json", capsule)
+    (kept,) = capsule["critical_facts"]
+    assert kept["evidence_refs"] == ["evidence-1"]  # e2 was cut
+    assert capsule["pitfalls"] == [] or all(
+        c["id"].startswith(("pitfall-", "l2-")) for c in capsule["pitfalls"]
+    )
+    assert not any(c["statement"] == "second only" for c in capsule["pitfalls"])
+
+
+def test_claims_are_dropped_in_rank_order_when_the_budget_is_tight(
+    repository: VaultRepository,
+) -> None:
+    claims = [
+        ComposedClaim("critical_fact", f"claim {i} " + "w" * 200, ("e1",))
+        for i in range(8)
+    ]
+    roomy, _ = assemble(repository, [TLS], claims)
+    tight, _ = assemble(repository, [TLS], claims, max_tokens=1200, max_bytes=2600)
+
+    assert roomy is not None and tight is not None
+    assert len(roomy["critical_facts"]) == 8
+    kept = [c["statement"].split()[1] for c in tight["critical_facts"]]
+    assert 0 < len(kept) < 8 and kept == [str(i) for i in range(len(kept))]
+    assert tight["status"] == "degraded"
+    assert any("did not fit the budget" in u["question"] for u in tight["unresolved"])
+    validate_contract("context-capsule.schema.json", tight)
+
+
+def test_assembly_needs_a_composition_and_an_assessment(
+    repository: VaultRepository,
+) -> None:
+    level0 = Level0RetrievalService(repository)
+    req = parse_retrieval_request(request())
+    empty = LibrarianResult((), None, None, LibrarianDiagnostics())
+
+    assert assemble_level2(
+        level0, req, [], empty, (0, 2), BudgetAccountant(req, {})
+    ) == (
+        None,
+        None,
+        0,
+    )
+
+
+# -- MCP wiring ---------------------------------------------------------------
+def test_backend_is_level0_unless_an_llm_endpoint_is_configured(
+    repository: VaultRepository, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import argparse
+
+    from kasane.mcp_server.__main__ import _retrieval_backend
+
+    parser = argparse.ArgumentParser()
+    level0 = Level0RetrievalService(repository)
+
+    assert _retrieval_backend(parser, level0, {}) is level0
+    assert capsys.readouterr().err == ""
+
+    configured = _retrieval_backend(
+        parser,
+        level0,
+        {"KASANE_LLM_BASE_URL": "http://llm.internal:8080/v1", "KASANE_LLM_MODEL": "m"},
+    )
+
+    assert isinstance(configured, Level1RetrievalService)
+    assert configured.level0 is level0
+    notice = capsys.readouterr().err
+    assert (
+        "openai-compatible:llm.internal:8080" in notice
+        and "private knowledge" in notice
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        _retrieval_backend(parser, level0, {"KASANE_LLM_BASE_URL": "http://h/v1"})
+    assert exit_info.value.code == 2
+
+
+def test_level2_is_reachable_through_the_mcp_tool(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    import anyio
+    from mcp import Client
+
+    from kasane.mcp_server import TOOL_NAME, build_server
+
+    service, _ = thorough(
+        repository,
+        tmp_path,
+        [plan(), assess(), compose([claim("rotate every 90 days")])],
+    )
+
+    async def run() -> Any:
+        async with Client(build_server(service)) as client:
+            return await client.call_tool(TOOL_NAME, request())
+
+    result = anyio.run(run)
+
+    assert not result.is_error
+    retrieval = result.structured_content["retrieval"]
+    assert (retrieval["level"], retrieval["path"]) == (2, [0, 2])

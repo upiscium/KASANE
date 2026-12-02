@@ -60,6 +60,10 @@ the writer **actor** of each write call is the value of that request header, whi
 - **Trust condition:** KASANE believes the header, so the port must be reachable only from the gateway (loopback or an internal network), and the gateway must set the header itself and never forward a client-supplied one (RITSU builds upstream headers from scratch; RITSU Issue #50).
 - Self-verification and independence still work per actor: a client cannot verify its own proposal, and two clients count as two independent participants.
 
+### Level 2 (optional, needs an LLM endpoint)
+
+Set `KASANE_LLM_BASE_URL` and `KASANE_LLM_MODEL` (see [`llm-provider.md`](llm-provider.md)) and `kasane_retrieve` can answer in modes `auto` and `thorough` through the Level 2 Librarian ([`level-2-librarian.md`](level-2-librarian.md)); without them the server is exactly as before. At startup the server prints the provider and model to stderr. **Level 2 sends knowledge text, including private knowledge, to that endpoint**; whether the endpoint is external and whether private knowledge may go there is the operator's call. `auto` reaches Level 2 only after Level 1 (which needs semantic providers that the CLI does not configure yet), so for now Level 2 is used by `thorough` requests, with path `[0,2]`. A failed or unavailable Level 2 returns the lower level's capsule unchanged.
+
 ### Tool annotations (effect classes)
 
 Every tool declares MCP annotations so a gateway can classify it without trusting prose. `tools/list` is deterministic (fixed tool order, schemas from `schemas/`), so a catalog hash changes only when the API changes.

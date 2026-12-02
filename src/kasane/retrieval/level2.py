@@ -1,0 +1,172 @@
+"""Level 2 capsule assembly (#84): the Librarian outcome as a schema-valid capsule.
+
+Deterministic and authoritative.  The model supplied wording; this module
+decides what the caller receives.  Evidence ids ``e1``..``eN`` of the Librarian
+map to the capsule's ``evidence-N`` / ``knowledge-N`` by position, claims keep
+only citations that survive budget degradation, and conflicts and missing
+information are reported as unresolved items, never resolved.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from .budget import BudgetAccountant, Measurement
+from .librarian import ComposedClaim, LibrarianResult
+from .models import RetrievalRequest
+
+_CLAIM_FIELD = {
+    "critical_fact": "critical_facts",
+    "constraint": "constraints",
+    "pitfall": "pitfalls",
+}
+
+
+def assemble_level2(
+    level0: Any,
+    request: RetrievalRequest,
+    ranked: list[Any],
+    result: LibrarianResult,
+    path: tuple[int, ...],
+    accountant: BudgetAccountant,
+) -> tuple[dict[str, Any] | None, Measurement | None, int]:
+    """Build the Level 2 capsule, degrading until it fits the budget.
+
+    ``ranked`` are the records behind ``result.candidates`` in the same order.
+    Returns ``(None, None, 0)`` when nothing fits, so the caller falls back to
+    the lower level's capsule instead of emitting a failed Level 2 one.
+    """
+
+    composition = result.composition
+    assessment = result.assessment
+    if composition is None or assessment is None:
+        return None, None, 0
+    cap = request.budget.max_evidence_items
+    candidates = ranked[:cap]
+    omitted_by_cap = len(ranked) > len(candidates)
+    claim_total = len(composition.claims)
+    for selected_count in range(len(candidates), 0, -1):
+        selected = candidates[:selected_count]
+        degraded = omitted_by_cap or selected_count < len(candidates)
+        base = level0._evidence_payload(
+            request, selected, degraded=degraded, level=2, path=path
+        )
+        for claim_limit in range(claim_total, -1, -1):
+            payload = _payload(base, result, selected_count, claim_limit, degraded)
+            outcome = "degraded" if payload["status"] == "degraded" else "within_budget"
+            capsule, measurement = accountant.finalize(payload, outcome=outcome)
+            if measurement.fits:
+                return capsule, measurement, selected_count
+    return None, None, 0
+
+
+def _payload(
+    base: dict[str, Any],
+    result: LibrarianResult,
+    selected_count: int,
+    claim_limit: int,
+    degraded: bool,
+) -> dict[str, Any]:
+    composition = result.composition
+    assessment = result.assessment
+    assert composition is not None and assessment is not None
+    payload = copy.deepcopy(base)
+    payload["context"] = composition.context
+    kept = 0
+    for claim in composition.claims[:claim_limit]:
+        added = _claim(claim, selected_count, kept + 1)
+        if added is None:
+            continue
+        kept += 1
+        payload[_CLAIM_FIELD[claim.kind]].append(added)
+    dropped_by_budget = len(composition.claims) - claim_limit
+
+    unresolved: list[dict[str, Any]] = payload["unresolved"]
+    refs = {c.knowledge_ref: i for i, c in enumerate(result.candidates, start=1)}
+    visible_conflicts = 0
+    for number, conflict in enumerate(assessment.conflicts, start=1):
+        positions = [refs.get(r) for r in conflict.knowledge_refs]
+        if all(p is not None and p <= selected_count for p in positions):
+            visible_conflicts += 1
+            ids = [int(p) for p in positions if p is not None]
+            unresolved.append(
+                {
+                    "id": f"conflict-{number}",
+                    "kind": "conflicting_evidence",
+                    "question": f"Conflicting evidence: {conflict.reason}"[:4096]
+                    if conflict.reason
+                    else "Two evidence items state incompatible things",
+                    "knowledge_refs": [f"knowledge-{p}" for p in ids],
+                    "evidence_refs": [f"evidence-{p}" for p in ids],
+                }
+            )
+    for number, missing in enumerate(assessment.missing, start=1):
+        unresolved.append(
+            {
+                "id": f"missing-{number}",
+                "kind": "insufficient_evidence",
+                "question": f"No eligible evidence found for: {missing}"[:4096],
+                "knowledge_refs": [],
+                "evidence_refs": [],
+            }
+        )
+    if composition.dropped_claims or dropped_by_budget:
+        parts = []
+        if composition.dropped_claims:
+            parts.append(
+                f"{composition.dropped_claims} model-written claim(s) were dropped "
+                "for missing or invalid citations"
+            )
+        if dropped_by_budget:
+            parts.append(f"{dropped_by_budget} claim(s) did not fit the budget")
+        unresolved.append(
+            {
+                "id": "l2-claims",
+                "kind": "insufficient_evidence",
+                "question": "; ".join(parts),
+                "knowledge_refs": [],
+                "evidence_refs": [],
+            }
+        )
+    claims_lost = bool(composition.dropped_claims or dropped_by_budget)
+    if not assessment.sufficient and not assessment.missing and not visible_conflicts:
+        unresolved.append(
+            {
+                "id": "l2-assessment",
+                "kind": "insufficient_evidence",
+                "question": "The Librarian judged the evidence insufficient",
+                "knowledge_refs": [],
+                "evidence_refs": [],
+            }
+        )
+
+    reduced = degraded or claims_lost
+    payload["status"] = "degraded" if reduced else "complete"
+    if visible_conflicts:
+        reason = "conflict"
+    elif not assessment.sufficient or assessment.missing:
+        reason = "insufficient_evidence"
+    elif reduced:
+        reason = "budget_limited"
+    else:
+        reason = "sufficient"
+    payload["retrieval"]["terminal_reason"] = reason
+    return payload
+
+
+def _claim(
+    claim: ComposedClaim, selected_count: int, number: int
+) -> dict[str, Any] | None:
+    positions = sorted(
+        {int(i[1:]) for i in claim.evidence_ids if int(i[1:]) <= selected_count}
+    )
+    if not positions:
+        return None  # every cited evidence item was removed by degradation
+    return {
+        "id": f"l2-{number}",
+        "statement": claim.statement,
+        "confidence": "medium",
+        "knowledge_refs": [f"knowledge-{p}" for p in positions],
+        "evidence_refs": [f"evidence-{p}" for p in positions],
+    }
