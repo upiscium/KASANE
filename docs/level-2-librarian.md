@@ -7,7 +7,7 @@ Level 2 is an optional, LLM-assisted step that spends model compute so the calle
 ## What exists and what changes
 
 - The retrieval contract already lets `auto` and `thorough` reach Level 2, and the capsule already carries `retrieval.level` (0–2), the escalation `path` (`[0,1,2]` for Level 2), `unresolved` items of kind `insufficient_evidence` / `conflicting_evidence`, and the typed claim arrays `critical_facts`, `constraints`, `pitfalls`. **No schema change is needed.**
-- Level 1 already defines the failure convention Level 2 follows: a provider/index/internal failure returns the lower level's result with an explicit `fallback_reason`; the capsule never claims a level it did not complete.
+- Level 1 already defines the failure convention Level 2 follows: a provider/index/internal failure returns the lower level's result with an explicit `fallback_reason`; the capsule never claims a level it did not complete. The returned capsule keeps the level and path of the result actually returned (for example `[0]` or `[0,1]`), never a Level 2 path; `fallback_reason` is internal diagnostics only (it is not a capsule field), so a caller can tell a fallback happened only by the lower level in `retrieval.level` and `retrieval.path`.
 - New: an `LLMProvider` protocol (chat completions, declared capabilities, bounded timeout), parallel to `EmbeddingProvider` and `RerankProvider`, with identity/response validation and a scripted fake.
 
 ## Pipeline
@@ -70,7 +70,7 @@ A record holds: run id and timestamp; provider id, model id, caps and timeouts i
 
 - LLM-written text counts toward the capsule budget exactly like other text. `max_output_tokens` per call is derived from the remaining capsule budget and the provider cap.
 - Level 2 starts only when needed: in `auto`, when the Level 1 result is not `complete`, has `unresolved` items, or has conflicting evidence; in `thorough`, directly (still no escalation if Levels 0/1 are already sufficient).
-- Caps (configurable, owner-approved defaults): 3 LLM calls, 2 retrieve rounds, 12 candidates, and a **whole-request deadline of 30 s**; each LLM call's timeout is `min(30 s, remaining time)`, so the deadline is never exceeded by a late call. When the deadline is reached the lower level's result is returned with `fallback_reason: level2_deadline`.
+- Caps (configurable, owner-approved defaults): 3 LLM calls, 2 retrieve rounds, 12 candidates, and a **whole-request deadline of 30 s**; each LLM call's timeout is `min(30 s, remaining time)`, and the remaining time is checked before every step, so no new LLM call or round starts after the deadline. Deterministic work already running (one retrieval round, validation) is not interrupted, so the bound is best-effort by up to one such step. When the deadline is reached the lower level's result is returned with `fallback_reason: level2_deadline`.
 - Diagnostics (internal, never in the capsule): LLM call count, input/output tokens when reported, rounds, claims dropped.
 
 ## Failure behaviour
@@ -97,14 +97,14 @@ Settled by the owner:
 2. **Claim wording:** not restricted beyond the structural citation rule; changes are recorded in the run log instead (a change log in the style of Git), with a drift flag per claim.
 3. **Caps and deadline:** 3 LLM calls, 2 retrieve rounds, 12 candidates; the whole request is limited to 30 s and each call's timeout is `min(30 s, remaining time)`.
 4. **Level 1 provider absent:**
-   - `auto` does **not** enter Level 2: the capsule schema fixes the `auto` Level 2 path to `[0,1,2]`, and skipping Level 1 would make the recorded path untrue. The Level 0 result is returned (`fallback_reason: level2_requires_level1`).
+   - `auto` does **not** enter Level 2: the capsule schema fixes the `auto` Level 2 path to `[0,1,2]`, and skipping Level 1 would make the recorded path untrue. The Level 0 result is returned, using the existing diagnostic `level1_provider_unavailable` (the missing piece is the Level 1 provider, not Level 2).
    - `thorough` may start at Level 2 with path `[0,2]` when an LLM provider is configured. Without semantic candidates the candidate coverage is lower; this is recorded in the diagnostics and the run record.
    - Without an LLM provider Level 2 is never attempted (`level2_provider_unavailable`).
-5. **Run log retention:** unbounded by default (records are a few KB; 100 runs a day is a few hundred MB a year). A warning is logged at 1 GiB or 100,000 records. The only deletion is the explicit `kasane-admin librarian-log prune --before <date> --yes`, which appends a prune record holding the digest of the last pruned record, so the hash chain stays verifiable.
+5. **Run log retention:** unbounded by default (records are small; the real size per run is measured from the first runs, and the warning thresholds are configurable). A warning is logged at 1 GiB or 100,000 records. The only deletion is the explicit `kasane-admin librarian-log prune --before <date> --yes`, which appends a prune record holding the digest of the last pruned record; the next run record chains from the prune record, so the hash chain stays contiguous and verifiable.
 
 Open until measured:
 
-6. **Use of the caller's `task` text as Plan input.** A configuration switch (`plan_uses_task`) selects it. The decision is made from an A/B run over the labelled corpus of #71 (same queries, same corpus, same model, with and without the task text), comparing critical-fact retention, drift-flagged claim rate, capsule size, sub-query quality (recall of the relevant refs) and LLM tokens. The owner decides from those results; until then the switch defaults to off.
+6. **Use of the caller's `task` text as Plan input.** A configuration switch (`plan_uses_task`) selects it. The decision is made from an A/B run over the labelled corpus of #71 (same queries, same corpus, same model, with and without the task text; "task text" means the free-text fields `task.summary` and `task.repository` given to the Plan call, while `task.topics` and `task.languages` keep feeding the deterministic ranking in both arms), comparing critical-fact retention, drift-flagged claim rate, capsule size, sub-query quality (recall of the relevant refs) and LLM tokens. The owner decides from those results; until then the switch defaults to off.
 
 ## Implementation slices
 
