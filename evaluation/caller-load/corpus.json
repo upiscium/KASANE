@@ -1,0 +1,906 @@
+{
+  "schema_version": "caller-load-corpus-v1",
+  "dataset_version": "caller-load-1",
+  "evaluation_now": "2026-12-01T00:00:00+00:00",
+  "records": [
+    {
+      "knowledge_ref": "vault://global/ops/tls-certificate-rotation",
+      "knowledge_type": "procedure",
+      "title": "TLS certificate rotation",
+      "body": "Rotate internal TLS certificates every 90 days. Never reuse a private key across rotations. Reload the service after installing the new certificate; do not restart it, because a restart drops active connections.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/ops/api-key-rotation",
+      "knowledge_type": "procedure",
+      "title": "API key rotation",
+      "body": "Rotate API keys every 30 days. Issue the new key before revoking the old one and keep both valid for 24 hours. Never log a key.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/ops/database-credential-rotation",
+      "knowledge_type": "procedure",
+      "title": "Database credential rotation",
+      "body": "Rotate database passwords every 60 days using the secrets manager. Applications must reconnect within 5 minutes of a rotation. Do not rotate during a backup window.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/ops/session-token-rotation",
+      "knowledge_type": "guidance",
+      "title": "Session token rotation",
+      "body": "Rotate session tokens on every login so a stolen token expires quickly.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/ops/log-file-rotation",
+      "knowledge_type": "guidance",
+      "title": "Log file rotation",
+      "body": "Rotate log files daily at midnight and compress files older than 1 day.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/http/retry-policy",
+      "knowledge_type": "constraint",
+      "title": "HTTP retry policy",
+      "body": "Retry idempotent requests at most 3 times with exponential backoff starting at 200 ms. Never retry POST requests unless they carry an idempotency key.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/http/service-timeouts",
+      "knowledge_type": "constraint",
+      "title": "Service timeouts",
+      "body": "Set client timeouts to 5 seconds for reads and 30 seconds for uploads. A request without a timeout is not allowed in production.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/release/deployment-freeze",
+      "knowledge_type": "constraint",
+      "title": "Deployment freeze",
+      "body": "No production deployments from Friday 15:00 to Monday 09:00. Emergency fixes need approval from two maintainers.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/release/rollback-procedure",
+      "knowledge_type": "procedure",
+      "title": "Rollback procedure",
+      "body": "Roll back by redeploying the previous release tag within 10 minutes of an alert. Do not roll back database migrations automatically.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/ops/log-retention",
+      "knowledge_type": "constraint",
+      "title": "Log retention",
+      "body": "Keep application logs for 14 days and audit logs for 365 days. Logs containing personal data must be masked before storage.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/ops/backup-schedule",
+      "knowledge_type": "procedure",
+      "title": "Backup schedule",
+      "body": "Run full backups on Sunday at 02:00 and incremental backups daily at 02:00. Keep 4 weekly backups. Verify one restore every month.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/http/api-pagination",
+      "knowledge_type": "constraint",
+      "title": "API pagination",
+      "body": "Return at most 100 items per page. Clients must follow the next cursor; page numbers are not supported.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://project/service-a/cache-ttl",
+      "knowledge_type": "guidance",
+      "title": "Cache TTL for service A",
+      "body": "The default cache TTL for service A is 300 seconds.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://project/service-b/cache-ttl",
+      "knowledge_type": "guidance",
+      "title": "Cache TTL for service B",
+      "body": "The default cache TTL for service B is 60 seconds.",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/python/memory-limit",
+      "knowledge_type": "guidance",
+      "title": "Python service memory limit",
+      "body": "Set the memory limit to 512 MiB for Python services.",
+      "tags": [],
+      "status": "canonical",
+      "applies_when": {
+        "language": "python"
+      },
+      "counterconditions": [
+        {
+          "environment": "prod"
+        }
+      ]
+    },
+    {
+      "knowledge_ref": "vault://global/ops/incident-runbook",
+      "knowledge_type": "procedure",
+      "title": "Incident response runbook",
+      "body": "This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Page the on-call engineer within 5 minutes for severity 1 incidents. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Declare severity 2 when the error rate exceeds 2% for ten minutes. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Do not edit production data during an incident without a second reviewer. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Write the postmortem within 5 business days of resolution. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. ",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/ops/database-migration-runbook",
+      "knowledge_type": "procedure",
+      "title": "Database migration runbook",
+      "body": "This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Set lock_timeout to 45 seconds before any schema migration. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Never run a migration that rewrites a table during business hours. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Take a snapshot before starting, and keep it for 7 days. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Backfill in batches of 5000 rows and pause between batches. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. ",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/ops/capacity-planning",
+      "knowledge_type": "guidance",
+      "title": "Capacity planning guide",
+      "body": "This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Keep CPU below 70 percent at peak load. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Add a node when disk usage exceeds 80 percent. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Plan for 3x normal traffic during launches. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged.  This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. Review the forecast every quarter. This section gives background for newcomers to the team and explains how the surrounding practices fit together. It is written to be read once and then used as a reference; none of it replaces the judgement of the engineer on call. Teams are expected to adapt the wording to their own tools while keeping the thresholds unchanged. ",
+      "tags": [],
+      "status": "canonical"
+    },
+    {
+      "knowledge_ref": "vault://global/style/naming",
+      "knowledge_type": "guidance",
+      "title": "Naming conventions",
+      "body": "Use kebab-case for service names and snake_case for metric names.",
+      "tags": [],
+      "status": "canonical"
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "t01-rotate-keys-tls",
+      "request": {
+        "schema_version": "0.1",
+        "query": "how do I rotate keys",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3",
+        "task": {
+          "summary": "I renew the TLS certificate of our internal payment service"
+        }
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/tls-certificate-rotation"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "90-days",
+          "needles": [
+            "90 days"
+          ]
+        },
+        {
+          "id": "no-key-reuse",
+          "needles": [
+            "never reuse a private key"
+          ]
+        },
+        {
+          "id": "reload-not-restart",
+          "needles": [
+            "do not restart"
+          ]
+        }
+      ],
+      "ambiguous_without_task": true
+    },
+    {
+      "task_id": "t02-rotate-keys-api",
+      "request": {
+        "schema_version": "0.1",
+        "query": "how do I rotate keys",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3",
+        "task": {
+          "summary": "I need to replace the API key used by the billing client"
+        }
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/api-key-rotation"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "30-days",
+          "needles": [
+            "30 days"
+          ]
+        },
+        {
+          "id": "overlap-24h",
+          "needles": [
+            "24 hours"
+          ]
+        },
+        {
+          "id": "never-log",
+          "needles": [
+            "never log a key"
+          ]
+        }
+      ],
+      "ambiguous_without_task": true
+    },
+    {
+      "task_id": "t03-rotate-db-credentials",
+      "request": {
+        "schema_version": "0.1",
+        "query": "how do I rotate credentials",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3",
+        "task": {
+          "summary": "Changing the database password of the orders database"
+        }
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/database-credential-rotation"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "60-days",
+          "needles": [
+            "60 days"
+          ]
+        },
+        {
+          "id": "reconnect-5-min",
+          "needles": [
+            "5 minutes"
+          ]
+        },
+        {
+          "id": "not-during-backup",
+          "needles": [
+            "do not rotate during a backup"
+          ]
+        }
+      ],
+      "ambiguous_without_task": true
+    },
+    {
+      "task_id": "t04-rotate-ambiguous",
+      "request": {
+        "schema_version": "0.1",
+        "query": "rotate",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/tls-certificate-rotation",
+        "vault://global/ops/api-key-rotation",
+        "vault://global/ops/database-credential-rotation"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "tls-90",
+          "needles": [
+            "90 days"
+          ]
+        },
+        {
+          "id": "api-30",
+          "needles": [
+            "30 days"
+          ]
+        },
+        {
+          "id": "db-60",
+          "needles": [
+            "60 days"
+          ]
+        }
+      ],
+      "ambiguous_without_task": true
+    },
+    {
+      "task_id": "t05-retry",
+      "request": {
+        "schema_version": "0.1",
+        "query": "retry failed requests",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/http/retry-policy"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "max-3",
+          "needles": [
+            "3 times"
+          ]
+        },
+        {
+          "id": "backoff-200ms",
+          "needles": [
+            "200 ms"
+          ]
+        },
+        {
+          "id": "post-needs-key",
+          "needles": [
+            "never retry post"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t06-timeouts",
+      "request": {
+        "schema_version": "0.1",
+        "query": "client timeout values",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/http/service-timeouts"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "read-5s",
+          "needles": [
+            "5 seconds"
+          ]
+        },
+        {
+          "id": "upload-30s",
+          "needles": [
+            "30 seconds"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t07-freeze",
+      "request": {
+        "schema_version": "0.1",
+        "query": "deployment freeze weekend",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/release/deployment-freeze"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "window",
+          "needles": [
+            "friday 15:00",
+            "monday 09:00"
+          ]
+        },
+        {
+          "id": "two-maintainers",
+          "needles": [
+            "two maintainers"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t08-rollback",
+      "request": {
+        "schema_version": "0.1",
+        "query": "roll back a release",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3",
+        "task": {
+          "summary": "An alert fired after the release and I am deciding whether to roll back the migration too"
+        }
+      },
+      "expected_relevant_refs": [
+        "vault://global/release/rollback-procedure"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "10-minutes",
+          "needles": [
+            "10 minutes"
+          ]
+        },
+        {
+          "id": "migrations",
+          "needles": [
+            "do not roll back database migrations"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t09-log-retention",
+      "request": {
+        "schema_version": "0.1",
+        "query": "log retention personal data",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/log-retention"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "14-days",
+          "needles": [
+            "14 days"
+          ]
+        },
+        {
+          "id": "audit-365",
+          "needles": [
+            "365 days"
+          ]
+        },
+        {
+          "id": "mask-pii",
+          "needles": [
+            "masked"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t10-backup",
+      "request": {
+        "schema_version": "0.1",
+        "query": "backup schedule restore",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/backup-schedule"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "sunday-0200",
+          "needles": [
+            "sunday at 02:00"
+          ]
+        },
+        {
+          "id": "weekly-4",
+          "needles": [
+            "4 weekly"
+          ]
+        },
+        {
+          "id": "monthly-restore",
+          "needles": [
+            "restore every month"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t11-pagination",
+      "request": {
+        "schema_version": "0.1",
+        "query": "pagination page size",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/http/api-pagination"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "100-items",
+          "needles": [
+            "100 items"
+          ]
+        },
+        {
+          "id": "cursor",
+          "needles": [
+            "next cursor"
+          ]
+        },
+        {
+          "id": "no-page-numbers",
+          "needles": [
+            "page numbers are not supported"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t12-cache-ttl-conflict",
+      "request": {
+        "schema_version": "0.1",
+        "query": "default cache TTL",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://project/service-a/cache-ttl",
+        "vault://project/service-b/cache-ttl"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "service-a-300",
+          "needles": [
+            "300 seconds"
+          ]
+        },
+        {
+          "id": "service-b-60",
+          "needles": [
+            "60 seconds"
+          ]
+        }
+      ],
+      "conflicting_evidence": true
+    },
+    {
+      "task_id": "t13-memory-python-dev",
+      "request": {
+        "schema_version": "0.1",
+        "query": "memory limit",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3",
+        "context": {
+          "language": "python",
+          "environment": "dev"
+        }
+      },
+      "expected_relevant_refs": [
+        "vault://global/python/memory-limit"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "512-mib",
+          "needles": [
+            "512 mib"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t14-memory-python-prod",
+      "request": {
+        "schema_version": "0.1",
+        "query": "memory limit",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3",
+        "context": {
+          "language": "python",
+          "environment": "prod"
+        }
+      },
+      "expected_relevant_refs": [],
+      "expected_no_match": true,
+      "critical_facts": []
+    },
+    {
+      "task_id": "t16-incident-runbook",
+      "request": {
+        "schema_version": "0.1",
+        "query": "incident severity paging",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/incident-runbook"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "page-5-min",
+          "needles": [
+            "within 5 minutes"
+          ]
+        },
+        {
+          "id": "sev2-error-rate",
+          "needles": [
+            "exceeds 2%"
+          ]
+        },
+        {
+          "id": "second-reviewer",
+          "needles": [
+            "second reviewer"
+          ]
+        },
+        {
+          "id": "postmortem",
+          "needles": [
+            "5 business days"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t17-migration-runbook",
+      "request": {
+        "schema_version": "0.1",
+        "query": "schema migration lock timeout batch",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/database-migration-runbook"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "lock-timeout",
+          "needles": [
+            "lock_timeout to 45 seconds"
+          ]
+        },
+        {
+          "id": "no-rewrite-business-hours",
+          "needles": [
+            "never run a migration that rewrites a table"
+          ]
+        },
+        {
+          "id": "snapshot-7-days",
+          "needles": [
+            "7 days"
+          ]
+        },
+        {
+          "id": "batch-5000",
+          "needles": [
+            "5000 rows"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t18-capacity",
+      "request": {
+        "schema_version": "0.1",
+        "query": "capacity planning thresholds",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [
+        "vault://global/ops/capacity-planning"
+      ],
+      "expected_no_match": false,
+      "critical_facts": [
+        {
+          "id": "cpu-70",
+          "needles": [
+            "70 percent"
+          ]
+        },
+        {
+          "id": "disk-80",
+          "needles": [
+            "80 percent"
+          ]
+        },
+        {
+          "id": "launch-3x",
+          "needles": [
+            "3x"
+          ]
+        }
+      ]
+    },
+    {
+      "task_id": "t15-no-match",
+      "request": {
+        "schema_version": "0.1",
+        "query": "quantum zebra nebula",
+        "scope": [
+          "global",
+          "project/service-a",
+          "project/service-b"
+        ],
+        "mode": "auto",
+        "budget": {
+          "max_tokens": 1800,
+          "max_bytes": 7200,
+          "max_evidence_items": 3
+        },
+        "min_trust": "T3"
+      },
+      "expected_relevant_refs": [],
+      "expected_no_match": true,
+      "critical_facts": []
+    }
+  ]
+}
