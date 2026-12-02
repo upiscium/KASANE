@@ -1,13 +1,13 @@
 # Level 2: Agentic Librarian — design record
 
-Status: **proposed**, awaiting owner approval (Issue #67). Implementation is #72; nothing in retrieval calls Level 2 yet. The only code that exists is the provider boundary (`src/kasane/retrieval/llm.py`, `fake_llm.py`).
+Status: **approved by the owner** (decisions below, Issue #79), except the task-text question, which is settled by an A/B evaluation. Implementation is #72; nothing in retrieval calls Level 2 yet. The only code that exists is the provider boundary (`src/kasane/retrieval/llm.py`, `fake_llm.py`).
 
 Level 2 is an optional, LLM-assisted step that spends model compute so the caller does not have to: it rewrites or decomposes a query, judges whether the evidence is sufficient and consistent, and writes a compact, **evidence-cited** capsule within the caller's token budget. It gains no Knowledge authority (#3).
 
 ## What exists and what changes
 
 - The retrieval contract already lets `auto` and `thorough` reach Level 2, and the capsule already carries `retrieval.level` (0–2), the escalation `path` (`[0,1,2]` for Level 2), `unresolved` items of kind `insufficient_evidence` / `conflicting_evidence`, and the typed claim arrays `critical_facts`, `constraints`, `pitfalls`. **No schema change is needed.**
-- Level 1 already defines the failure convention Level 2 follows: a provider/index/internal failure returns the lower level's result with an explicit `fallback_reason`; the capsule never claims a level it did not complete.
+- Level 1 already defines the failure convention Level 2 follows: a provider/index/internal failure returns the lower level's result with an explicit `fallback_reason`; the capsule never claims a level it did not complete. The returned capsule keeps the level and path of the result actually returned (for example `[0]` or `[0,1]`), never a Level 2 path; `fallback_reason` is internal diagnostics only (it is not a capsule field), so a caller can tell a fallback happened only by the lower level in `retrieval.level` and `retrieval.path`.
 - New: an `LLMProvider` protocol (chat completions, declared capabilities, bounded timeout), parallel to `EmbeddingProvider` and `RerankProvider`, with identity/response validation and a scripted fake.
 
 ## Pipeline
@@ -70,7 +70,7 @@ A record holds: run id and timestamp; provider id, model id, caps and timeouts i
 
 - LLM-written text counts toward the capsule budget exactly like other text. `max_output_tokens` per call is derived from the remaining capsule budget and the provider cap.
 - Level 2 starts only when needed: in `auto`, when the Level 1 result is not `complete`, has `unresolved` items, or has conflicting evidence; in `thorough`, directly (still no escalation if Levels 0/1 are already sufficient).
-- Caps (configurable, defaults proposed): 3 LLM calls, 2 retrieve rounds, 12 candidates, per-call timeout 30 s, whole-request deadline 60 s.
+- Caps (configurable, owner-approved defaults): 3 LLM calls, 2 retrieve rounds, 12 candidates, and a **whole-request deadline of 30 s**; each LLM call's timeout is `min(30 s, remaining time)`, and the remaining time is checked before every step, so no new LLM call or round starts after the deadline. Deterministic work already running (one retrieval round, validation) is not interrupted, so the bound is best-effort by up to one such step. When the deadline is reached the lower level's result is returned with `fallback_reason: level2_deadline`.
 - Diagnostics (internal, never in the capsule): LLM call count, input/output tokens when reported, rounds, claims dropped.
 
 ## Failure behaviour
@@ -79,7 +79,8 @@ A record holds: run id and timestamp; provider id, model id, caps and timeouts i
 | --- | --- |
 | Provider unreachable, timeout, `RuntimeError`/`ConnectionError`/`TimeoutError` | Lower-level result, `fallback_reason: level2_provider_failure` |
 | Invalid or oversize output, invalid JSON, `finish_reason: length` on a required step | Same, `level2_invalid_output` |
-| Missing capability (e.g. JSON mode) | Level 2 not attempted, `level2_provider_unavailable`; checked before any call |
+| Missing `chat_completions` capability | Level 2 not attempted, `level2_provider_unavailable`; checked before any call |
+| `json_mode` not declared | Level 2 still runs: JSON output is requested in the prompt and always validated by the caller (`validate_llm_response`); only the server-side `response_format` hint is lost |
 | All claims invalid after validation | Lower-level result, `level2_no_valid_claims` |
 | Internal error | Lower-level result, `level2_internal_failure` |
 
@@ -95,17 +96,21 @@ Settled by the owner:
 
 1. **Private knowledge and the endpoint:** the endpoint is the user's configuration; the possibility that private knowledge is sent to it is stated above, and judging whether the endpoint is external and whether private knowledge may be sent rests with the user. KASANE adds no scope filter of its own for this.
 2. **Claim wording:** not restricted beyond the structural citation rule; changes are recorded in the run log instead (a change log in the style of Git), with a drift flag per claim.
+3. **Caps and deadline:** 3 LLM calls, 2 retrieve rounds, 12 candidates; the whole request is limited to 30 s and each call's timeout is `min(30 s, remaining time)`.
+4. **Level 1 provider absent:**
+   - `auto` does **not** enter Level 2: the capsule schema fixes the `auto` Level 2 path to `[0,1,2]`, and skipping Level 1 would make the recorded path untrue. The Level 0 result is returned, using the existing diagnostic `level1_provider_unavailable` (the missing piece is the Level 1 provider, not Level 2).
+   - `thorough` may start at Level 2 with path `[0,2]` when an LLM provider is configured. Without semantic candidates the candidate coverage is lower; this is recorded in the diagnostics and the run record.
+   - Without an LLM provider Level 2 is never attempted (`level2_provider_unavailable`).
+5. **Run log retention:** unbounded by default (records are small; the real size per run is measured from the first runs, and the warning thresholds are configurable). A warning is logged at 1 GiB or 100,000 records. The only deletion is the explicit `kasane-admin librarian-log prune --before <date> --yes`, which appends a prune record holding the digest of the last pruned record; the next run record chains from the prune record, so the hash chain stays contiguous and verifiable.
 
-Still open (defaults proposed):
+Open until measured:
 
-3. **Caps and deadlines** above (3 calls / 2 rounds / 12 candidates / 30 s / 60 s).
-4. **Use of caller `task` text** as Plan input (recommended: yes, it is the caller's own text).
-5. **Whether `thorough` may start at Level 2 without a Level 1 provider** (recommended: yes, if a provider is configured).
-6. **Run log retention** default (recommended: keep everything; explicit pruning command).
+6. **Use of the caller's `task` text as Plan input.** A configuration switch (`plan_uses_task`) selects it. The decision is made from an A/B run over the labelled corpus of #71 (same queries, same corpus, same model, with and without the task text; "task text" means the free-text fields `task.summary` and `task.repository` given to the Plan call, while `task.topics` and `task.languages` keep feeding the deterministic ranking in both arms), comparing critical-fact retention, drift-flagged claim rate, capsule size, sub-query quality (recall of the relevant refs) and LLM tokens. The owner decides from those results; until then the switch defaults to off.
 
-## Implementation slices (after approval)
+## Implementation slices
 
-1. Provider adapters for OpenAI-compatible chat completions (#68).
-2. `Level2Librarian` behind `Level1RetrievalService`: Plan/Retrieve/Assess with the scripted fake; deterministic validation module with its own tests.
-3. Compose + capsule assembly + budget degradation; fallback markers; diagnostics; the run log and `kasane-admin librarian-log`.
-4. Evaluation hooks and baseline (#71); enable by configuration only.
+1. Provider adapter for OpenAI-compatible chat completions (#68, minimal first).
+2. A minimal labelled corpus and the caller-load metrics (#71).
+3. `Level2Librarian` behind `Level1RetrievalService`: Plan/Retrieve/Assess with the scripted fake; deterministic validation module with its own tests.
+4. Compose + capsule assembly + budget degradation; fallback markers; diagnostics; the run log and `kasane-admin librarian-log`.
+5. The A/B run for the task-text switch, then the owner's decision; enable by configuration only.
