@@ -129,7 +129,7 @@ def test_identity_and_capabilities_are_declared() -> None:
     on = OpenAICompatibleLLM("http://llm.internal:8080/v1", "m")
     off = OpenAICompatibleLLM("http://llm.internal:8080/v1", "m", json_mode=False)
 
-    assert on.provider_id == "openai-compatible:llm.internal"
+    assert on.provider_id == "openai-compatible:llm.internal:8080"
     assert on.capabilities == {"chat_completions", "json_mode"}
     assert off.capabilities == {"chat_completions"}
 
@@ -235,7 +235,7 @@ def test_length_is_reported_and_other_finish_reasons_are_failures(fake: Fake) ->
     assert response.finish_reason == "length"
 
     fake.respond = ok_json("{}", "content_filter")
-    with pytest.raises(RuntimeError, match="content_filter"):
+    with pytest.raises(LLMValidationError, match="content_filter"):
         OpenAICompatibleLLM(fake.url, "m").complete(request(), timeout_seconds=5)
 
 
@@ -290,3 +290,40 @@ def test_from_env() -> None:
     )
     assert provider is not None
     assert provider.capabilities == {"chat_completions"}
+
+
+def test_provider_id_distinguishes_ports_and_defaults_to_the_host() -> None:
+    assert (
+        OpenAICompatibleLLM("http://h:1/v1", "m").provider_id
+        != OpenAICompatibleLLM("http://h:2/v1", "m").provider_id
+    )
+    assert OpenAICompatibleLLM("https://h/v1", "m").provider_id == "openai-compatible:h"
+
+
+def test_from_env_defaults_to_json_mode_on() -> None:
+    env = {"KASANE_LLM_BASE_URL": "http://h/v1", "KASANE_LLM_MODEL": "m"}
+
+    default = llm_provider_from_env(env)
+    explicit = llm_provider_from_env({**env, "KASANE_LLM_JSON_MODE": "1"})
+
+    assert default is not None and explicit is not None
+    assert default.capabilities == {"chat_completions", "json_mode"}
+    assert explicit.capabilities == default.capabilities
+
+
+def test_a_server_that_trickles_bytes_hits_the_total_deadline(fake: Fake) -> None:
+    def trickle(handler: BaseHTTPRequestHandler) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Length", "100000")
+        handler.end_headers()
+        for _ in range(20):
+            handler.wfile.write(b"x" * 10)
+            handler.wfile.flush()
+            time.sleep(0.15)
+
+    fake.respond = trickle
+
+    started = time.monotonic()
+    with pytest.raises(TimeoutError):
+        OpenAICompatibleLLM(fake.url, "m").complete(request(), timeout_seconds=0.5)
+    assert time.monotonic() - started < 2.0

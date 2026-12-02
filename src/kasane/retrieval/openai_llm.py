@@ -12,6 +12,7 @@ from __future__ import annotations
 import http.client
 import json
 import ssl
+import time
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -33,7 +34,13 @@ ENV_JSON_MODE = "KASANE_LLM_JSON_MODE"
 
 
 class OpenAICompatibleLLM:
-    """``POST {base_url}/chat/completions`` with a declared identity."""
+    """``POST {base_url}/chat/completions`` with a declared identity.
+
+    ``json_mode`` means the endpoint accepts ``response_format: json_object``
+    and enforces JSON.  Level 2 does not *require* it: the caller validates the
+    JSON itself (``validate_llm_response``), so a ``json_mode=False`` provider
+    only loses the server-side hint.  Only ``chat_completions`` is required.
+    """
 
     def __init__(
         self,
@@ -58,7 +65,10 @@ class OpenAICompatibleLLM:
         self._path = parts.path.rstrip("/") + "/chat/completions"
         self._api_key = api_key or None
         self._json_mode = json_mode
-        self.provider_id = f"openai-compatible:{parts.hostname}"
+        authority = (
+            parts.hostname if parts.port is None else f"{parts.hostname}:{parts.port}"
+        )
+        self.provider_id = f"openai-compatible:{authority}"
         self.model_id = model_id
         self.capabilities = frozenset(
             {CAPABILITY_CHAT, CAPABILITY_JSON} if json_mode else {CAPABILITY_CHAT}
@@ -99,7 +109,7 @@ class OpenAICompatibleLLM:
         try:
             connection.request("POST", self._path, body=body, headers=headers)
             response = connection.getresponse()
-            data = response.read(MAX_RESPONSE_BYTES + 1)
+            data = _read_bounded(response, time.monotonic() + timeout)
             status = response.status
         except TimeoutError as error:
             raise TimeoutError("LLM provider timed out") from error
@@ -128,8 +138,10 @@ class OpenAICompatibleLLM:
         if not isinstance(text, str):
             raise LLMValidationError("provider returned no text content")
         if finish not in ("stop", "length"):
-            raise RuntimeError(f"provider finished with {finish!r}")
-        usage = value.get("usage") if isinstance(value, dict) else None
+            # e.g. content_filter or tool_calls from a no-tools chat request:
+            # not usable text, so an invalid output rather than a transport fault.
+            raise LLMValidationError(f"provider finished with {finish!r}")
+        usage = value.get("usage")
         usage = usage if isinstance(usage, dict) else {}
         return LLMResponse(
             text=text,
@@ -137,6 +149,27 @@ class OpenAICompatibleLLM:
             input_tokens=_count(usage.get("prompt_tokens")),
             output_tokens=_count(usage.get("completion_tokens")),
         )
+
+
+def _read_bounded(response: http.client.HTTPResponse, deadline: float) -> bytes:
+    """Read the body with a size bound AND a total deadline.
+
+    A socket timeout applies per read, so a server that trickles bytes could
+    otherwise hold the call open far beyond the requested timeout.
+    """
+
+    chunks: list[bytes] = []
+    size = 0
+    while True:
+        if time.monotonic() > deadline:
+            raise TimeoutError("LLM provider timed out")
+        chunk = response.read1(65536)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > MAX_RESPONSE_BYTES:
+            return b"x" * (MAX_RESPONSE_BYTES + 1)
+        chunks.append(chunk)
 
 
 def _count(value: object) -> int | None:

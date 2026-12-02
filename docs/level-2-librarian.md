@@ -79,7 +79,8 @@ A record holds: run id and timestamp; provider id, model id, caps and timeouts i
 | --- | --- |
 | Provider unreachable, timeout, `RuntimeError`/`ConnectionError`/`TimeoutError` | Lower-level result, `fallback_reason: level2_provider_failure` |
 | Invalid or oversize output, invalid JSON, `finish_reason: length` on a required step | Same, `level2_invalid_output` |
-| Missing capability (e.g. JSON mode) | Level 2 not attempted, `level2_provider_unavailable`; checked before any call |
+| Missing `chat_completions` capability | Level 2 not attempted, `level2_provider_unavailable`; checked before any call |
+| `json_mode` not declared | Level 2 still runs: JSON output is requested in the prompt and always validated by the caller (`validate_llm_response`); only the server-side `response_format` hint is lost |
 | All claims invalid after validation | Lower-level result, `level2_no_valid_claims` |
 | Internal error | Lower-level result, `level2_internal_failure` |
 
