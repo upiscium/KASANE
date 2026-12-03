@@ -465,3 +465,91 @@ def test_level2_is_reachable_through_the_mcp_tool(
     assert not result.is_error
     retrieval = result.structured_content["retrieval"]
     assert (retrieval["level"], retrieval["path"]) == (2, [0, 2])
+
+
+def test_a_fallback_after_model_calls_keeps_the_call_counts(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, _ = thorough(repository, tmp_path, [plan(), assess(), "not json"])
+
+    result = service.retrieve(request())
+
+    assert result.diagnostics.fallback_reason == "level2_invalid_output"
+    assert result.diagnostics.llm_call_count == 3
+    assert result.artifact["retrieval"]["level"] == 0
+
+
+def test_the_always_policy_runs_level2_even_when_level0_is_complete(
+    repository: VaultRepository,
+) -> None:
+    provider = ScriptedLLMProvider(
+        [plan("retry policy"), assess(), compose([claim("retry at most 3 times")])]
+    )
+    needed = Level1RetrievalService(
+        repository, llm_provider=ScriptedLLMProvider([plan()])
+    )
+    always = Level1RetrievalService(
+        repository, llm_provider=provider, level2_policy="always"
+    )
+
+    quiet = needed.retrieve(request("retry failed requests"))
+    forced = always.retrieve(request("retry failed requests"))
+
+    assert quiet.artifact["retrieval"]["level"] == 0  # complete: no Level 2
+    assert forced.artifact["retrieval"]["level"] == 2
+    assert len(provider.requests) == 3
+    with pytest.raises(ValueError):
+        Level1RetrievalService(repository, level2_policy="sometimes")
+
+
+def test_the_always_policy_does_not_apply_to_auto(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    provider = ScriptedLLMProvider([plan()])
+    service = Level1RetrievalService(
+        repository,
+        semantic_index_path=tmp_path / "semantic.db",
+        embedding_provider=DeterministicEmbeddingProvider(),
+        rerank_provider=DeterministicRerankProvider(),
+        llm_provider=provider,
+        level2_policy="always",
+    )
+
+    result = service.retrieve(request("retry failed requests", mode="auto"))
+
+    assert result.artifact["retrieval"]["level"] == 0 and provider.requests == []
+
+
+def test_cited_evidence_is_shown_first_and_uncited_candidates_are_not_a_degradation(
+    repository: VaultRepository,
+) -> None:
+    claims = [ComposedClaim("critical_fact", "db rotates every 60 days", ("e3",))]
+
+    capsule, selected = assemble(
+        repository, [TLS, API, DB], claims, max_evidence_items=1
+    )
+
+    assert capsule is not None and selected == 1
+    validate_contract("context-capsule.schema.json", capsule)
+    assert [k["uri"] for k in capsule["knowledge_refs"]] == [DB]
+    (fact,) = capsule["critical_facts"]
+    assert fact["evidence_refs"] == ["evidence-1"]  # relabelled to the new position
+    assert capsule["status"] == "complete"
+    assert not capsule["unresolved"]
+    assert capsule["retrieval"]["terminal_reason"] == "sufficient"
+
+
+def test_cutting_cited_evidence_still_marks_the_capsule_degraded(
+    repository: VaultRepository,
+) -> None:
+    claims = [
+        ComposedClaim("critical_fact", "tls", ("e1",)),
+        ComposedClaim("critical_fact", "api", ("e2",)),
+    ]
+
+    capsule, selected = assemble(repository, [TLS, API], claims, max_evidence_items=1)
+
+    assert capsule is not None and selected == 1
+    assert capsule["status"] == "degraded"
+    assert capsule["retrieval"]["terminal_reason"] == "budget_limited"
+    assert any(u["id"] == "l2-claims" for u in capsule["unresolved"])

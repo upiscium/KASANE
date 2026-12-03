@@ -28,6 +28,7 @@ from .eligibility import (
 from .index import DerivedLexicalIndex, normalized_terms
 from .level2 import assemble_level2
 from .librarian import (
+    MAX_EXCERPT_CHARS,
     Candidate,
     Librarian,
     LibrarianConfig,
@@ -603,7 +604,13 @@ class Level1RetrievalService:
         rerank_provider: Any | None = None,
         llm_provider: LLMProvider | None = None,
         librarian_config: LibrarianConfig | None = None,
+        level2_policy: str = "needed",
     ) -> None:
+        if level2_policy not in ("needed", "always"):
+            raise ValueError("level2_policy must be 'needed' or 'always'")
+        # "needed": Level 2 only when the lower level left something unresolved.
+        # "always": thorough requests always go through Level 2 (evaluation).
+        self.level2_policy = level2_policy
         self.llm_provider = llm_provider
         self.librarian_config = librarian_config or LibrarianConfig()
         self.level0 = (
@@ -849,14 +856,33 @@ class Level1RetrievalService:
         unchanged apart from the internal ``fallback_reason``.
         """
 
-        if not self._level2_needed(base):
+        forced = (
+            self.level2_policy == "always"
+            and request.mode == "thorough"
+            and base.error is None
+        )
+        if not (forced or self._level2_needed(base)):
             if prior_reason is None:
                 return base
             return self._retime(base, started, fallback_reason=prior_reason)
-        reason, result = self._run_level2(request, base, path, started)
+        reason, result, librarian = self._run_level2(request, base, path, started)
         if result is not None:
             return result
-        return self._retime(base, started, fallback_reason=reason or prior_reason)
+        fallback = self._retime(base, started, fallback_reason=reason or prior_reason)
+        if librarian is None:
+            return fallback
+        # The model was called even though Level 2 fell back: keep the counts.
+        return replace(
+            fallback,
+            diagnostics=replace(
+                fallback.diagnostics,
+                llm_call_count=librarian.llm_calls,
+                llm_input_tokens=librarian.input_tokens,
+                llm_output_tokens=librarian.output_tokens,
+                librarian_rounds=librarian.rounds,
+                librarian_plan_used_task=librarian.plan_used_task,
+            ),
+        )
 
     def _run_level2(
         self,
@@ -864,7 +890,7 @@ class Level1RetrievalService:
         base: RetrievalResult,
         path: tuple[int, ...],
         started: float,
-    ) -> tuple[str | None, RetrievalResult | None]:
+    ) -> tuple[str | None, RetrievalResult | None, LibrarianDiagnostics | None]:
         try:
             records = self.level0.repository.list_knowledge()
             eligible, counts = self.level0._eligible_records(records, request)
@@ -883,31 +909,35 @@ class Level1RetrievalService:
             )
             outcome = librarian.run(request.query, task_text=task_text, compose=True)
             if outcome.fallback_reason is not None:
-                return outcome.fallback_reason, None
+                return outcome.fallback_reason, None, outcome.diagnostics
             if outcome.composition is None:
-                return "level2_no_candidates", None
+                return "level2_no_candidates", None, outcome.diagnostics
             ranked = [by_ref[c.knowledge_ref] for c in outcome.candidates]
             accountant = BudgetAccountant(request, self.level0._token_counters)
             capsule, measurement, selected = assemble_level2(
                 self.level0, request, ranked, outcome, path, accountant
             )
             if capsule is None or measurement is None:
-                return "level2_budget", None
-            return None, self.level0._result(
-                capsule=capsule,
-                error=None,
-                counts=(len(ranked), selected, *counts[1:]),
-                index_rebuilt=False,
-                watermark=base.diagnostics.index_watermark,
-                serialized_bytes=measurement.serialized_bytes,
-                started=started,
-                level=2,
-                path=path,
-                level2=outcome.diagnostics,
-                claims_dropped=outcome.composition.dropped_claims,
+                return "level2_budget", None, outcome.diagnostics
+            return (
+                None,
+                self.level0._result(
+                    capsule=capsule,
+                    error=None,
+                    counts=(len(ranked), selected, *counts[1:]),
+                    index_rebuilt=False,
+                    watermark=base.diagnostics.index_watermark,
+                    serialized_bytes=measurement.serialized_bytes,
+                    started=started,
+                    level=2,
+                    path=path,
+                    level2=outcome.diagnostics,
+                    claims_dropped=outcome.composition.dropped_claims,
+                ),
+                None,
             )
         except Exception:  # noqa: BLE001 - internal failures fall back safely
-            return "level2_internal_failure", None
+            return "level2_internal_failure", None, None
 
     def _lexical_retriever(self, by_ref: Mapping[str, KnowledgeRecord]) -> Retriever:
         """Deterministic, eligibility-gated search for the Librarian's queries."""
@@ -923,7 +953,9 @@ class Level1RetrievalService:
                         record.knowledge_ref,
                         str(record.revision),
                         record.title,
-                        self.level0._excerpt(record.body, record.title, query),
+                        self.level0._excerpt(
+                            record.body, record.title, query, MAX_EXCERPT_CHARS
+                        ),
                     )
                 )
                 if len(found) >= LEVEL2_HITS_PER_QUERY:

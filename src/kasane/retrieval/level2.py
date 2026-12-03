@@ -10,6 +10,7 @@ information are reported as unresolved items, never resolved.
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from typing import Any
 
 from .budget import BudgetAccountant, Measurement
@@ -42,13 +43,18 @@ def assemble_level2(
     assessment = result.assessment
     if composition is None or assessment is None:
         return None, None, 0
+    # Evidence selection: the capsule shows the evidence behind the claims first
+    # (in order of first citation), then the rest by rank.  Candidates the model
+    # did not cite and that do not fit are not "lost": Level 2 chose.
+    ranked, result, cited = _select_evidence(ranked, result)
+    composition = result.composition
+    assert composition is not None
     cap = request.budget.max_evidence_items
     candidates = ranked[:cap]
-    omitted_by_cap = len(ranked) > len(candidates)
     claim_total = len(composition.claims)
     for selected_count in range(len(candidates), 0, -1):
         selected = candidates[:selected_count]
-        degraded = omitted_by_cap or selected_count < len(candidates)
+        degraded = cited > selected_count  # cited evidence had to be cut
         base = level0._evidence_payload(
             request, selected, degraded=degraded, level=2, path=path
         )
@@ -59,6 +65,39 @@ def assemble_level2(
             if measurement.fits:
                 return capsule, measurement, selected_count
     return None, None, 0
+
+
+def _select_evidence(
+    ranked: list[Any], result: LibrarianResult
+) -> tuple[list[Any], LibrarianResult, int]:
+    """Reorder candidates so cited evidence comes first; relabel the claims."""
+
+    composition = result.composition
+    assert composition is not None
+    cited: list[int] = []
+    for claim in composition.claims:
+        for evidence_id in claim.evidence_ids:
+            position = int(evidence_id[1:])
+            if position not in cited:
+                cited.append(position)
+    rest = [p for p in range(1, len(ranked) + 1) if p not in cited]
+    order = cited + rest
+    new_position = {old: new for new, old in enumerate(order, start=1)}
+    claims = tuple(
+        replace(
+            claim,
+            evidence_ids=tuple(
+                f"e{new_position[int(i[1:])]}" for i in claim.evidence_ids
+            ),
+        )
+        for claim in composition.claims
+    )
+    reordered = replace(
+        result,
+        candidates=tuple(result.candidates[p - 1] for p in order),
+        composition=replace(composition, claims=claims),
+    )
+    return [ranked[p - 1] for p in order], reordered, len(cited)
 
 
 def _payload(
@@ -74,9 +113,11 @@ def _payload(
     payload = copy.deepcopy(base)
     payload["context"] = composition.context
     kept = 0
+    lost_with_evidence = 0
     for claim in composition.claims[:claim_limit]:
         added = _claim(claim, selected_count, kept + 1)
         if added is None:
+            lost_with_evidence += 1
             continue
         kept += 1
         payload[_CLAIM_FIELD[claim.kind]].append(added)
@@ -85,6 +126,7 @@ def _payload(
     unresolved: list[dict[str, Any]] = payload["unresolved"]
     refs = {c.knowledge_ref: i for i, c in enumerate(result.candidates, start=1)}
     visible_conflicts = 0
+    hidden_conflicts = 0
     for number, conflict in enumerate(assessment.conflicts, start=1):
         positions = [refs.get(r) for r in conflict.knowledge_refs]
         if all(p is not None and p <= selected_count for p in positions):
@@ -101,6 +143,8 @@ def _payload(
                     "evidence_refs": [f"evidence-{p}" for p in ids],
                 }
             )
+        else:
+            hidden_conflicts += 1
     for number, missing in enumerate(assessment.missing, start=1):
         unresolved.append(
             {
@@ -111,7 +155,7 @@ def _payload(
                 "evidence_refs": [],
             }
         )
-    if composition.dropped_claims or dropped_by_budget:
+    if composition.dropped_claims or dropped_by_budget or lost_with_evidence:
         parts = []
         if composition.dropped_claims:
             parts.append(
@@ -120,6 +164,10 @@ def _payload(
             )
         if dropped_by_budget:
             parts.append(f"{dropped_by_budget} claim(s) did not fit the budget")
+        if lost_with_evidence:
+            parts.append(
+                f"{lost_with_evidence} claim(s) cited evidence that did not fit"
+            )
         unresolved.append(
             {
                 "id": "l2-claims",
@@ -129,7 +177,9 @@ def _payload(
                 "evidence_refs": [],
             }
         )
-    claims_lost = bool(composition.dropped_claims or dropped_by_budget)
+    claims_lost = bool(
+        composition.dropped_claims or dropped_by_budget or lost_with_evidence
+    )
     if not assessment.sufficient and not assessment.missing and not visible_conflicts:
         unresolved.append(
             {
@@ -141,7 +191,7 @@ def _payload(
             }
         )
 
-    reduced = degraded or claims_lost
+    reduced = degraded or claims_lost or hidden_conflicts > 0
     payload["status"] = "degraded" if reduced else "complete"
     if visible_conflicts:
         reason = "conflict"

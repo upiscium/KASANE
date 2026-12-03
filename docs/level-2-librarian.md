@@ -2,7 +2,7 @@
 
 Status: **approved by the owner** (decisions below, Issue #79), except the task-text question, which is settled by an A/B evaluation. Implementation is #72 (see "Implementation status" below).
 
-**Implementation status:** slice 1 (Plan / Retrieve / Assess, `librarian.py`), slice 2a (Compose, capsule assembly, fallbacks, wiring: `level2.py`, `Level1RetrievalService`) and the OpenAI-compatible provider are in; the run log (#88) and the task-text A/B (#85) are not. Sub-queries use lexical retrieval only for now.
+**Implementation status:** slice 1 (Plan / Retrieve / Assess, `librarian.py`), slice 2a (Compose, capsule assembly, fallbacks, wiring: `level2.py`, `Level1RetrievalService`) and the OpenAI-compatible provider are in; the run log (#88) and the task-text A/B (#85) are not. Sub-queries use lexical retrieval only for now. Evidence selection: the capsule shows the evidence behind the claims first (in order of first citation) and then the rest by rank; candidates the model did not cite and that do not fit are not counted as lost. `Level1RetrievalService(level2_policy="always")` makes `thorough` requests always go through Level 2 (used by the evaluation); the default `"needed"` runs Level 2 only when the lower level left something unresolved. A reply may carry a code fence or a few stray trailing quote characters; the object itself is still validated strictly.
 
 Level 2 is an optional, LLM-assisted step that spends model compute so the caller does not have to: it rewrites or decomposes a query, judges whether the evidence is sufficient and consistent, and writes a compact, **evidence-cited** capsule within the caller's token budget. It gains no Knowledge authority (#3).
 

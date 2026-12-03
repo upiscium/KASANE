@@ -11,7 +11,6 @@ bounded, and rejected on any violation.  See docs/level-2-librarian.md.
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from collections.abc import Callable, Sequence
@@ -27,6 +26,7 @@ from .llm import (
     LLMRequest,
     LLMResponse,
     LLMValidationError,
+    extract_json_object,
     require_capabilities,
     validate_llm_provider,
     validate_llm_response,
@@ -457,13 +457,7 @@ def _neutralise(text: str) -> str:
 
 # -- validation of model output (deterministic, authoritative) -------------------
 def _loads(text: str) -> dict[str, Any]:
-    try:
-        value = json.loads(text)
-    except ValueError as error:
-        raise LLMValidationError("model output is not JSON") from error
-    if not isinstance(value, dict):
-        raise LLMValidationError("model output is not a JSON object")
-    return value
+    return extract_json_object(text)
 
 
 def _clean_query(value: Any, label: str) -> str:

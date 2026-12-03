@@ -597,3 +597,53 @@ def test_composition_dedupes_citations_and_normalises_whitespace() -> None:
     assert parsed.context == "a b"
     assert parsed.claims[0].statement == "s t"
     assert parsed.claims[0].evidence_ids == ("e1",)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"a": 1}"',
+        '{"a": 1}`;',
+        '```json\n{"a": 1}\n```',
+        '```\n{"a": 1}```',
+        '  {"a": 1}  \n',
+    ],
+)
+def test_harmless_framing_around_the_json_object_is_tolerated(text: str) -> None:
+    from kasane.retrieval.llm import extract_json_object
+
+    assert extract_json_object(text) == {"a": 1}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"a": 1} {"b": 2}',
+        '{"a": 1} trailing words',
+        '{"a": 1}"""""""""',  # too much trailing noise
+        '{"a": 1}[1]',
+        '[{"a": 1}]',
+        '{"a": NaN}',
+        "no json at all",
+        "",
+        "```json\n```",
+    ],
+)
+def test_other_trailing_text_and_non_objects_are_rejected(text: str) -> None:
+    from kasane.retrieval.llm import extract_json_object
+
+    with pytest.raises(LLMValidationError):
+        extract_json_object(text)
+
+
+def test_a_slightly_noisy_reply_still_completes_the_pipeline() -> None:
+    table = {"q": [cand("a", "Rotate every 90 days.")]}
+    noisy_compose = composition(claims=[claim("Rotate every 90 days")]) + '"'
+    librarian, _, _ = make(
+        [plan("q") + "`", "```json\n" + assess() + "\n```", noisy_compose], table
+    )
+
+    result = librarian.run("x", compose=True)
+
+    assert result.fallback_reason is None
+    assert result.composition is not None and len(result.composition.claims) == 1
