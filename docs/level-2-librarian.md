@@ -1,6 +1,8 @@
 # Level 2: Agentic Librarian — design record
 
-Status: **approved by the owner** (decisions below, Issue #79), except the task-text question, which is settled by an A/B evaluation. Implementation is #72; nothing in retrieval calls Level 2 yet. The only code that exists is the provider boundary (`src/kasane/retrieval/llm.py`, `fake_llm.py`).
+Status: **approved by the owner** (decisions below, Issue #79), except the task-text question, which is settled by an A/B evaluation. Implementation is #72 (see "Implementation status" below).
+
+**Implementation status:** slice 1 (Plan / Retrieve / Assess, `librarian.py`), slice 2a (Compose, capsule assembly, fallbacks, wiring: `level2.py`, `Level1RetrievalService`) and the OpenAI-compatible provider are in; the run log (#88) and the task-text A/B (#85) are not. Sub-queries use lexical retrieval only for now. A reported conflict does not degrade the capsule: all evidence was delivered, so `status` stays `complete` with `terminal_reason: conflict` and a `conflicting_evidence` item; a conflict hidden because one side did not fit adds an `l2-conflict-hidden` item and marks the capsule `degraded`. With the default policy `needed`, a `thorough` request whose lower-level result is already complete and unresolved-free stays at that level (Level 2 "may" start there, it is not required). Evidence selection: the capsule shows the evidence behind the claims first (in order of first citation) and then the rest by rank; candidates the model did not cite and that do not fit are not counted as lost. `Level1RetrievalService(level2_policy="always")` makes `thorough` requests always go through Level 2 (used by the evaluation); the default `"needed"` runs Level 2 only when the lower level left something unresolved. A reply may carry a code fence or a few stray trailing quote characters; the object itself is still validated strictly.
 
 Level 2 is an optional, LLM-assisted step that spends model compute so the caller does not have to: it rewrites or decomposes a query, judges whether the evidence is sufficient and consistent, and writes a compact, **evidence-cited** capsule within the caller's token budget. It gains no Knowledge authority (#3).
 
@@ -81,7 +83,10 @@ A record holds: run id and timestamp; provider id, model id, caps and timeouts i
 | Invalid or oversize output, invalid JSON, `finish_reason: length` on a required step | Same, `level2_invalid_output` |
 | Missing `chat_completions` capability | Level 2 not attempted, `level2_provider_unavailable`; checked before any call |
 | `json_mode` not declared | Level 2 still runs: JSON output is requested in the prompt and always validated by the caller (`validate_llm_response`); only the server-side `response_format` hint is lost |
-| All claims invalid after validation | Lower-level result, `level2_no_valid_claims` |
+| Call cap reached before a needed call | Lower-level result, `level2_call_cap` |
+| Retrieval found no eligible record | Lower-level result, `level2_no_candidates` |
+| The Level 2 capsule does not fit the budget even after degradation | Lower-level result, `level2_budget` |
+| Some claims invalid | Not a failure: they are dropped, counted, reported as `insufficient_evidence` (status `degraded`) |
 | Internal error | Lower-level result, `level2_internal_failure` |
 
 No model substitution or retry under a different model (consistent with `AGENTS.md`'s rule for configured models).

@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 LLMRole = Literal["system", "user"]
 FinishReason = Literal["stop", "length"]
@@ -196,16 +197,42 @@ def validate_llm_response(
     return response
 
 
-def _is_json_object(text: str) -> bool:
-    """Exactly one JSON object (no trailing values, no NaN/Infinity)."""
+_FENCE = re.compile(r"^```[A-Za-z0-9_-]*[ \t]*\n?")
+_TRAILING_NOISE = frozenset("\"'`; \t\r\n")
+MAX_TRAILING_NOISE = 8
 
-    decoder = json.JSONDecoder(parse_constant=_reject_constant)
+
+def extract_json_object(text: str) -> dict[str, Any]:
+    """The single JSON object in a model reply (raises ``LLMValidationError``).
+
+    Models often wrap JSON in a code fence or add a stray quote.  Those are
+    tolerated (a leading fence, and up to eight trailing quote, backtick,
+    semicolon or whitespace characters); a second value, other trailing text,
+    ``NaN`` and non-objects are rejected.  The object itself is then validated
+    strictly by the caller.
+    """
+
     stripped = text.strip()
+    stripped = _FENCE.sub("", stripped, count=1)
+    decoder = json.JSONDecoder(parse_constant=_reject_constant)
     try:
         value, end = decoder.raw_decode(stripped)
-    except (ValueError, RecursionError):
+    except (ValueError, RecursionError) as error:
+        raise LLMValidationError("reply is not a JSON object") from error
+    rest = stripped[end:]
+    if not isinstance(value, dict):
+        raise LLMValidationError("reply is not a JSON object")
+    if len(rest) > MAX_TRAILING_NOISE or not set(rest) <= _TRAILING_NOISE:
+        raise LLMValidationError("reply has text after the JSON object")
+    return value
+
+
+def _is_json_object(text: str) -> bool:
+    try:
+        extract_json_object(text)
+    except LLMValidationError:
         return False
-    return isinstance(value, dict) and end == len(stripped)
+    return True
 
 
 def _reject_constant(name: str) -> float:

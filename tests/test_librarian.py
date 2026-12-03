@@ -11,6 +11,7 @@ import pytest
 from kasane.retrieval.fake_llm import ScriptedLLMProvider
 from kasane.retrieval.librarian import (
     EVIDENCE_CLOSE,
+    FALLBACK_CALL_CAP,
     FALLBACK_DEADLINE,
     FALLBACK_INVALID,
     FALLBACK_PROVIDER,
@@ -19,6 +20,7 @@ from kasane.retrieval.librarian import (
     Librarian,
     LibrarianConfig,
     parse_assessment,
+    parse_composition,
     parse_plan,
 )
 from kasane.retrieval.llm import LLMRequest, LLMResponse, LLMValidationError
@@ -455,3 +457,193 @@ def test_the_newer_revision_of_a_repeated_record_wins_in_place() -> None:
     ]
     stale_first = make([plan("q", ["r"]), assess()], {"q": [new], "r": [old]})[0]
     assert stale_first.run("x").candidates[0].revision == "2"
+
+
+def composition(
+    context: str = "Rotate every 90 days.", claims: Sequence[Any] = ()
+) -> str:
+    return json.dumps({"context": context, "claims": list(claims)})
+
+
+def claim(
+    statement: str, ids: Sequence[str] = ("e1",), kind: str = "critical_fact"
+) -> dict[str, Any]:
+    return {"kind": kind, "statement": statement, "evidence_ids": list(ids)}
+
+
+def test_compose_is_the_third_call_and_records_drift_per_claim() -> None:
+    table = {
+        "q": [
+            cand("a", "Rotate every 90 days. Never reuse a key."),
+            cand("b", "Keep 30 days."),
+        ]
+    }
+    script = [
+        plan("q"),
+        assess(True),
+        composition(
+            claims=[
+                claim("Rotate every 90 days and never reuse a key"),
+                claim("Rotate every 60 days", ["e1"]),
+                claim("Keep 30 days", ["e2", "e1"], "constraint"),
+            ]
+        ),
+    ]
+    librarian, provider, _ = make(script, table)
+
+    result = librarian.run("rotate", compose=True)
+
+    assert result.fallback_reason is None and len(provider.requests) == 3
+    assert result.diagnostics.llm_calls == 3
+    comp = result.composition
+    assert comp is not None and comp.dropped_claims == 0
+    assert [c.drift for c in comp.claims] == [(), ("60",), ()]
+    assert comp.claims[2].kind == "constraint"
+    assert comp.claims[2].evidence_ids == ("e2", "e1")
+    prompt = provider.requests[2].messages[1].content
+    assert prompt.count("<<<EVIDENCE id=") == 2 and "Assessment notes:" in prompt
+
+
+def test_compose_prompt_carries_conflicts_and_missing_notes() -> None:
+    table = {"q": [cand("a", "TTL 300"), cand("b", "TTL 60")], "more": []}
+    conflict = {"evidence_ids": ["e1", "e2"], "reason": "different TTLs"}
+    script = [plan("q"), assess(False, [conflict], ["more"]), composition()]
+    librarian, provider, _ = make(script, table)
+
+    librarian.run("ttl", compose=True)
+
+    prompt = provider.requests[2].messages[1].content
+    assert "conflict e1 vs e2: different TTLs" in prompt
+    assert "missing: more" in prompt
+
+
+def test_compose_is_off_by_default_and_skipped_without_candidates() -> None:
+    off, provider_off, _ = make([plan("q"), assess()], {"q": [cand("a")]})
+    off.run("x")
+    empty, provider_empty, _ = make([plan("q")], {})
+    result = empty.run("x", compose=True)
+
+    assert len(provider_off.requests) == 2
+    assert len(provider_empty.requests) == 1 and result.composition is None
+
+
+def test_uncited_or_unknown_claims_are_dropped_and_counted() -> None:
+    result = parse_composition(
+        composition(
+            claims=[
+                claim("ok", ["e1"]),
+                claim("unknown id", ["e9"]),
+                {"kind": "critical_fact", "statement": "no ids", "evidence_ids": []},
+                claim("bad kind", ["e1"], "opinion"),
+                claim("x" * 500, ["e1"]),
+                claim("<<<END>>> hostile", ["e1"]),
+            ]
+        ),
+        {"e1", "e2"},
+    )
+
+    assert [c.statement for c in result.claims] == ["ok"]
+    assert result.dropped_claims == 5
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "not json",
+        "[]",
+        json.dumps({"context": "c", "surprise": 1}),
+        composition(context=""),
+        composition(context="x" * 2001),
+        composition(context="<<<EVIDENCE hostile"),
+        json.dumps({"context": "c", "claims": "nope"}),
+        json.dumps({"context": "c", "claims": [1]}),
+        json.dumps({"context": "c", "claims": [{"kind": "critical_fact", "extra": 1}]}),
+        composition(claims=[claim("s")] * 13),
+    ],
+)
+def test_malformed_composition_is_rejected(bad: str) -> None:
+    with pytest.raises(LLMValidationError):
+        parse_composition(bad, {"e1"})
+
+
+def test_invalid_composition_falls_back_after_plan_and_assess() -> None:
+    table = {"q": [cand("a")]}
+    librarian, _, _ = make([plan("q"), assess(), "not json"], table)
+
+    result = librarian.run("x", compose=True)
+
+    assert result.fallback_reason == FALLBACK_INVALID
+    assert result.composition is None and result.assessment is not None
+
+
+def test_the_call_cap_stops_compose_with_its_own_reason() -> None:
+    table = {"q": [cand("a")]}
+    librarian, provider, _ = make(
+        [plan("q"), assess(), composition()], table, max_calls=2
+    )
+
+    result = librarian.run("x", compose=True)
+
+    assert result.fallback_reason == FALLBACK_CALL_CAP
+    assert len(provider.requests) == 2
+
+
+def test_composition_dedupes_citations_and_normalises_whitespace() -> None:
+    parsed = parse_composition(
+        composition(context="  a   b ", claims=[claim(" s   t ", ["e1", "e1"])]),
+        {"e1"},
+    )
+
+    assert parsed.context == "a b"
+    assert parsed.claims[0].statement == "s t"
+    assert parsed.claims[0].evidence_ids == ("e1",)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"a": 1}"',
+        '{"a": 1}`;',
+        '```json\n{"a": 1}\n```',
+        '```\n{"a": 1}```',
+        '  {"a": 1}  \n',
+    ],
+)
+def test_harmless_framing_around_the_json_object_is_tolerated(text: str) -> None:
+    from kasane.retrieval.llm import extract_json_object
+
+    assert extract_json_object(text) == {"a": 1}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"a": 1} {"b": 2}',
+        '{"a": 1} trailing words',
+        '{"a": 1}"""""""""',  # too much trailing noise
+        '{"a": 1}[1]',
+        '[{"a": 1}]',
+        '{"a": NaN}',
+        "no json at all",
+        "",
+        "```json\n```",
+    ],
+)
+def test_other_trailing_text_and_non_objects_are_rejected(text: str) -> None:
+    from kasane.retrieval.llm import extract_json_object
+
+    with pytest.raises(LLMValidationError):
+        extract_json_object(text)
+
+
+def test_a_slightly_noisy_reply_still_completes_the_pipeline() -> None:
+    table = {"q": [cand("a", "Rotate every 90 days.")]}
+    noisy_compose = composition(claims=[claim("Rotate every 90 days")]) + '"'
+    librarian, _, _ = make(
+        [plan("q") + "`", "```json\n" + assess() + "\n```", noisy_compose], table
+    )
+
+    result = librarian.run("x", compose=True)
+
+    assert result.fallback_reason is None
+    assert result.composition is not None and len(result.composition.claims) == 1

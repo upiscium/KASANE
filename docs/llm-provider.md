@@ -29,6 +29,23 @@ Endpoint: the maintainer's TSUMGI gateway (`https://tsumgi.arc.upiscium.dev/v1`)
 - Latency per call was **1.2 s, 7.0 s and 14.0 s** (the gateway serves one request at a time per model profile, so calls queue behind other sessions). With Level 2's 30 s whole-request deadline and up to 3 calls this is tight; the deadline logic must treat a slow provider as a normal fallback (`level2_deadline`).
 - Not exercised: the `Authorization` header against a real key, and long prompts.
 
+## Level 2 end-to-end smoke run (2026-12-03)
+
+`Level1RetrievalService(..., llm_provider=OpenAICompatibleLLM(..., json_mode=False), level2_policy="always")` in mode `thorough` on the caller-load corpus (`evaluation/caller-load/`), same gateway, model `qwen3-4b-instruct-2507` (a small, fast model offered for this purpose; no `response_format`). One run per task, no averaging:
+
+| Task | Total time | Capsule | Claims | Fact retention |
+| --- | ---: | --- | ---: | ---: |
+| t01 rotate keys (ambiguous, TLS task) | 9.9 s | level 2 `[0,2]`, degraded | 3 | 0.33 |
+| t03 rotate DB credentials | 7.5 s | complete | 3 | 1.00 |
+| t05 retry policy | 5.9 s | complete | 2 | 1.00 |
+| t12 conflicting cache TTLs | 4.8 s | complete | 2 | 1.00 |
+| t16 incident runbook (long body) | 5.4 s | complete | 1 | 0.25 |
+| t17 migration runbook (long body) | 5.8 s | complete | 2 | 0.25 |
+
+Findings from the first real run, all fixed in this change: the model sometimes appends a stray quote after the JSON object (now tolerated, see `extract_json_object`); a Level 2 capsule was always `degraded` because candidates the model did not cite counted as lost evidence (now the cited evidence is shown first); fallbacks lost the call counts (now kept).
+
+Open (measured by the A/B, not fixed here): the model only sees a 512-character window per record, so facts buried deep in long bodies (t16, t17) are not retained (0.25, the same as Level 0); the ambiguous query t01 needs the task text (the A/B question).
+
 ## Not covered yet
 
 Embedding and rerank adapters (the rest of Issue #68).
