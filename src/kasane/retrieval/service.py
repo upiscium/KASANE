@@ -28,7 +28,6 @@ from .eligibility import (
 from .index import DerivedLexicalIndex, normalized_terms
 from .level2 import assemble_level2
 from .librarian import (
-    MAX_EXCERPT_CHARS,
     Candidate,
     Librarian,
     LibrarianConfig,
@@ -496,6 +495,7 @@ class Level0RetrievalService:
         unsent_counter: tuple[int, int] = (0, 0),
         level2: LibrarianDiagnostics | None = None,
         claims_dropped: int = 0,
+        drift_flagged: int = 0,
     ) -> RetrievalResult:
         finished = self._monotonic()
         diagnostics = RetrievalDiagnostics(
@@ -528,6 +528,7 @@ class Level0RetrievalService:
             librarian_rounds=level2.rounds if level2 else 0,
             librarian_plan_used_task=level2.plan_used_task if level2 else False,
             claims_dropped=claims_dropped,
+            claims_drift_flagged=drift_flagged,
         )
         return RetrievalResult(capsule, error, diagnostics)
 
@@ -952,6 +953,7 @@ class Level1RetrievalService:
                     path=path,
                     level2=outcome.diagnostics,
                     claims_dropped=_claims_lost(outcome, capsule),
+                    drift_flagged=sum(1 for c in outcome.composition.claims if c.drift),
                 ),
                 None,
             )
@@ -974,7 +976,10 @@ class Level1RetrievalService:
                         str(record.revision),
                         record.title,
                         self.level0._excerpt(
-                            record.body, record.title, query, MAX_EXCERPT_CHARS
+                            record.body,
+                            record.title,
+                            query,
+                            self.librarian_config.excerpt_chars,
                         ),
                     )
                 )

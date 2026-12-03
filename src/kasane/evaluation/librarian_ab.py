@@ -1,0 +1,307 @@
+"""A/B evaluation of the Level 2 Librarian (#85).
+
+Settles the open design question (docs/level-2-librarian.md, decision 6): does
+the Plan call do better with the caller's ``task`` text?  A second axis, the
+excerpt window the model sees, is varied at the same time because it decides
+whether facts buried in long records survive.  Every condition runs the same
+corpus (``evaluation/caller-load``) through ``Level1RetrievalService`` in
+``thorough`` mode with ``level2_policy="always"`` and the same provider.
+
+Model output is not byte-reproducible (and timings never are), so these reports
+are measurements, not snapshots: the runner records the model, the settings and
+the number of repeats, and tests only cover the machinery with a scripted provider.
+
+Run: ``python -m kasane.evaluation.librarian_ab --base-url URL --model NAME``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import statistics
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from kasane.evaluation.caller_load import (
+    default_root,
+    evaluate,
+    load_corpus,
+)
+from kasane.evaluation.level0 import _store_records
+from kasane.retrieval import Level1RetrievalService
+from kasane.retrieval.librarian import LibrarianConfig
+from kasane.retrieval.llm import LLMProvider
+from kasane.retrieval.openai_llm import OpenAICompatibleLLM
+from kasane.vault.repository import VaultRepository
+
+SCHEMA_VERSION = "librarian-ab-v1"
+LONG_BODY_PREFIXES = ("t16", "t17", "t18")
+
+
+@dataclass(frozen=True)
+class Condition:
+    name: str
+    plan_uses_task: bool
+    excerpt_chars: int
+
+
+CONDITIONS = (
+    Condition("task-off-512", False, 512),
+    Condition("task-on-512", True, 512),
+    Condition("task-off-1500", False, 1500),
+    Condition("task-on-1500", True, 1500),
+)
+
+ProviderFactory = Callable[[], LLMProvider]
+
+
+def run_condition(
+    corpus: dict[str, Any],
+    condition: Condition,
+    provider: LLMProvider,
+    workspace: Path,
+) -> dict[str, Any]:
+    """One pass over the corpus under ``condition``."""
+
+    workspace.mkdir(parents=True, exist_ok=True)
+    repository = VaultRepository(workspace / "vault.db")
+    _store_records(repository, corpus["records"])
+    service = Level1RetrievalService(
+        repository,
+        llm_provider=provider,
+        librarian_config=LibrarianConfig(
+            plan_uses_task=condition.plan_uses_task,
+            excerpt_chars=condition.excerpt_chars,
+        ),
+        level2_policy="always",
+    )
+
+    def retrieve(request: dict[str, Any]) -> Any:
+        return service.retrieve({**request, "mode": "thorough"})
+
+    report = evaluate(corpus, retrieve, diagnostics=True)
+    report["condition"] = {
+        "name": condition.name,
+        "plan_uses_task": condition.plan_uses_task,
+        "excerpt_chars": condition.excerpt_chars,
+    }
+    report["diagnostic_metrics"] = diagnostic_metrics(report["per_task"])
+    report["subsets"] = subset_metrics(report["per_task"])
+    return report
+
+
+def diagnostic_metrics(per_task: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Level 2 behaviour: how often it ran, why it fell back, what it cost."""
+
+    rows = [t["diagnostics"] for t in per_task]
+    fallbacks: dict[str, int] = {}
+    for row in rows:
+        if row["fallback_reason"]:
+            fallbacks[row["fallback_reason"]] = (
+                fallbacks.get(row["fallback_reason"], 0) + 1
+            )
+    elapsed = sorted(row["elapsed_ms"] for row in rows)
+    claims = sum(row["model_claims"] for row in rows)
+    flagged = sum(row["drift_flagged"] for row in rows)
+    count = len(rows) or 1
+    return {
+        "level2_rate": round(sum(1 for r in rows if r["level"] == 2) / count, 6),
+        "fallbacks": dict(sorted(fallbacks.items())),
+        "mean_llm_calls": round(sum(r["llm_calls"] for r in rows) / count, 3),
+        "mean_input_tokens": round(sum(r["llm_input_tokens"] for r in rows) / count, 1),
+        "mean_output_tokens": round(
+            sum(r["llm_output_tokens"] for r in rows) / count, 1
+        ),
+        "mean_elapsed_ms": round(statistics.fmean(elapsed), 1) if elapsed else None,
+        "p95_elapsed_ms": elapsed[math.ceil(len(elapsed) * 0.95) - 1]
+        if elapsed
+        else None,
+        "model_claims": claims,
+        "drift_flagged_claims": flagged,
+        "drift_flag_rate": round(flagged / claims, 6) if claims else None,
+        "claims_dropped": sum(r["claims_dropped"] for r in rows),
+    }
+
+
+def subset_metrics(per_task: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Retention and recall where the two axes should matter."""
+
+    subsets = {
+        "ambiguous_without_task": lambda t: bool(t["ambiguous_without_task"]),
+        "long_body": lambda t: t["task_id"].startswith(LONG_BODY_PREFIXES),
+        "other": lambda t: (
+            not t["ambiguous_without_task"]
+            and not t["task_id"].startswith(LONG_BODY_PREFIXES)
+        ),
+    }
+    result: dict[str, Any] = {}
+    for name, keep in subsets.items():
+        rows = [t for t in per_task if keep(t)]
+        retention = [
+            t["critical_fact_retention"]
+            for t in rows
+            if t["critical_fact_retention"] is not None
+        ]
+        recall = [t["recall"] for t in rows if t["recall"] is not None]
+        result[name] = {
+            "tasks": len(rows),
+            "critical_fact_retention": _mean(retention),
+            "relevant_recall": _mean(recall),
+        }
+    return result
+
+
+def _mean(values: Sequence[float]) -> float | None:
+    return round(sum(values) / len(values), 6) if values else None
+
+
+def run_ab(
+    corpus_path: str | Path,
+    provider: LLMProvider,
+    conditions: Sequence[Condition] = CONDITIONS,
+    repeats: int = 1,
+    *,
+    model: str = "",
+    endpoint: str = "",
+) -> dict[str, Any]:
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    corpus = load_corpus(corpus_path)
+    report: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "dataset_version": corpus["dataset_version"],
+        "model": model,
+        "endpoint": endpoint,
+        "repeats": repeats,
+        "caveat": "model output and timings vary between runs; these are measurements, not snapshots",
+        "conditions": {},
+    }
+    for condition in conditions:
+        runs: list[dict[str, Any]] = []
+        for _ in range(repeats):
+            with tempfile.TemporaryDirectory(prefix="kasane-ab-") as temp:
+                runs.append(run_condition(corpus, condition, provider, Path(temp)))
+        report["conditions"][condition.name] = {
+            "condition": runs[0]["condition"],
+            "metrics_by_run": [r["metrics"] for r in runs],
+            "diagnostic_metrics_by_run": [r["diagnostic_metrics"] for r in runs],
+            "subsets_by_run": [r["subsets"] for r in runs],
+            "per_task_first_run": runs[0]["per_task"],
+        }
+    return report
+
+
+def render_markdown(
+    report: dict[str, Any], baselines: dict[str, dict[str, Any]]
+) -> str:
+    """A comparison table (means over repeats) with the Level 0/1 baselines."""
+
+    def mean(values: Sequence[Any]) -> float | None:
+        numbers = [v for v in values if v is not None]
+        return round(sum(numbers) / len(numbers), 3) if numbers else None
+
+    lines = [
+        f"# Level 2 A/B: task text and excerpt window (model `{report['model']}`)",
+        "",
+        (
+            f"Corpus `{report['dataset_version']}`, {report['repeats']} run(s) per "
+            "condition; means over runs. Model output and timings vary between runs."
+        ),
+        "",
+        "| Condition | Fact retention | Recall | Drift-flag rate | Level 2 rate | Mean time (s) | p95 time (s) | Tokens in/out | Fallbacks |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |",
+    ]
+    for name, level in baselines.items():
+        m = level["metrics"]
+        lines.append(
+            f"| {name} (baseline) | {m['critical_fact_retention']} | {m['relevant_recall']} "
+            "| - | - | - | - | - | - |"
+        )
+    for name, cond in report["conditions"].items():
+        metrics = cond["metrics_by_run"]
+        diag = cond["diagnostic_metrics_by_run"]
+        fallbacks: dict[str, int] = {}
+        for d in diag:
+            for reason, count in d["fallbacks"].items():
+                fallbacks[reason] = fallbacks.get(reason, 0) + count
+        mean_ms = mean([d["mean_elapsed_ms"] for d in diag])
+        p95_ms = mean([d["p95_elapsed_ms"] for d in diag])
+        lines.append(
+            f"| {name} | {mean([m['critical_fact_retention'] for m in metrics])} "
+            f"| {mean([m['relevant_recall'] for m in metrics])} "
+            f"| {mean([d['drift_flag_rate'] for d in diag])} "
+            f"| {mean([d['level2_rate'] for d in diag])} "
+            f"| {round(mean_ms / 1000, 1) if mean_ms is not None else '-'} "
+            f"| {round(p95_ms / 1000, 1) if p95_ms is not None else '-'} "
+            f"| {mean([d['mean_input_tokens'] for d in diag])}/"
+            f"{mean([d['mean_output_tokens'] for d in diag])} "
+            f"| {fallbacks or '-'} |"
+        )
+    lines += ["", "## Where the axes should matter (fact retention / recall)", ""]
+    lines += [
+        "| Condition | Ambiguous queries (t01-t04) | Long bodies (t16-t18) | Others |",
+        "| --- | --- | --- | --- |",
+    ]
+    for name, cond in report["conditions"].items():
+        cells = []
+        for subset in ("ambiguous_without_task", "long_body", "other"):
+            ret = mean(
+                [s[subset]["critical_fact_retention"] for s in cond["subsets_by_run"]]
+            )
+            rec = mean([s[subset]["relevant_recall"] for s in cond["subsets_by_run"]])
+            cells.append(f"{ret} / {rec}")
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def _load_baselines(root: Path) -> dict[str, dict[str, Any]]:
+    baselines: dict[str, dict[str, Any]] = {}
+    for level in (0, 1):
+        path = root / f"report-level{level}.json"
+        if path.exists():
+            baselines[f"Level {level}"] = json.loads(path.read_text(encoding="utf-8"))
+    return baselines
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", required=True)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--json-mode", action="store_true", help="send response_format")
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument(
+        "--conditions", nargs="+", choices=[c.name for c in CONDITIONS], default=None
+    )
+    parser.add_argument("--corpus", type=Path, default=default_root() / "corpus.json")
+    parser.add_argument("--output", type=Path, required=True, help="JSON report")
+    parser.add_argument("--markdown", type=Path, help="comparison table")
+    args = parser.parse_args()
+    provider = OpenAICompatibleLLM(args.base_url, args.model, json_mode=args.json_mode)
+    chosen = [
+        c for c in CONDITIONS if args.conditions is None or c.name in args.conditions
+    ]
+    report = run_ab(
+        args.corpus,
+        provider,
+        chosen,
+        args.repeats,
+        model=args.model,
+        endpoint=args.base_url,
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    if args.markdown:
+        args.markdown.write_text(
+            render_markdown(report, _load_baselines(default_root())), encoding="utf-8"
+        )
+    print(render_markdown(report, _load_baselines(default_root())), end="")
+
+
+if __name__ == "__main__":
+    main()

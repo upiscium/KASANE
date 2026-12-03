@@ -70,6 +70,7 @@ class RetrievalDiagnostics:
     librarian_rounds: int = 0
     librarian_plan_used_task: bool = False
     claims_dropped: int = 0
+    claims_drift_flagged: int = 0
 
 
 @dataclass(frozen=True)

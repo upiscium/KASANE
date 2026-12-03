@@ -142,7 +142,9 @@ def _mean(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 6) if values else None
 
 
-def evaluate(corpus: dict[str, Any], retrieve: Retrieve) -> dict[str, Any]:
+def evaluate(
+    corpus: dict[str, Any], retrieve: Retrieve, *, diagnostics: bool = False
+) -> dict[str, Any]:
     bodies = {
         r["knowledge_ref"]: len(r["body"].encode("utf-8")) for r in corpus["records"]
     }
@@ -161,31 +163,47 @@ def evaluate(corpus: dict[str, Any], retrieve: Retrieve) -> dict[str, Any]:
             ).encode("utf-8")
         )
         selected_source = sum(bodies.get(r, 0) for r in refs)
-        per_task.append(
-            {
-                "task_id": task["task_id"],
-                "ambiguous_without_task": bool(task.get("ambiguous_without_task")),
-                "status": capsule.get("status"),
-                "selected_refs": refs,
-                "expected_relevant_refs": expected,
-                "recall": len(set(recovered)) / len(expected) if expected else None,
-                "no_match_correct": _no_match_correct(task, capsule, refs),
-                "critical_fact_retention": fact_retention(
-                    task["critical_facts"], capsule_text(capsule)
-                ),
+        entry = {
+            "task_id": task["task_id"],
+            "ambiguous_without_task": bool(task.get("ambiguous_without_task")),
+            "status": capsule.get("status"),
+            "selected_refs": refs,
+            "expected_relevant_refs": expected,
+            "recall": len(set(recovered)) / len(expected) if expected else None,
+            "no_match_correct": _no_match_correct(task, capsule, refs),
+            "critical_fact_retention": fact_retention(
+                task["critical_facts"], capsule_text(capsule)
+            ),
+            "model_claims": claims,
+            "drift_flagged_claims": flagged,
+            "capsule_bytes": capsule_bytes,
+            "selected_source_bytes": selected_source,
+            "baseline_bytes": baseline_bytes(corpus, task),
+        }
+        if diagnostics:
+            # Timing, tokens and model behaviour: not reproducible byte for byte,
+            # so only the A/B reports carry them (the committed reports do not).
+            d = result.diagnostics
+            retrieval = capsule.get("retrieval", {})
+            entry["diagnostics"] = {
+                "level": retrieval.get("level"),
+                "path": retrieval.get("path"),
+                "fallback_reason": d.fallback_reason,
+                "llm_calls": d.llm_call_count,
+                "llm_input_tokens": d.llm_input_tokens,
+                "llm_output_tokens": d.llm_output_tokens,
+                "elapsed_ms": round(d.elapsed_ms, 1),
+                "claims_dropped": d.claims_dropped,
+                "drift_flagged": d.claims_drift_flagged,
                 "model_claims": claims,
-                "drift_flagged_claims": flagged,
-                "capsule_bytes": capsule_bytes,
-                "selected_source_bytes": selected_source,
-                "baseline_bytes": baseline_bytes(corpus, task),
             }
-        )
+        per_task.append(entry)
     with_facts = [t for t in per_task if t["critical_fact_retention"] is not None]
     with_refs = [t for t in per_task if t["recall"] is not None]
     claims = sum(t["model_claims"] for t in per_task)
     flagged = sum(t["drift_flagged_claims"] for t in per_task)
     answered = [t for t in per_task if t["baseline_bytes"] > 0 and t["selected_refs"]]
-    return {
+    report = {
         "schema_version": SCHEMA_VERSION,
         "dataset_version": corpus["dataset_version"],
         "task_count": len(per_task),
@@ -224,6 +242,7 @@ def evaluate(corpus: dict[str, Any], retrieve: Retrieve) -> dict[str, Any]:
         },
         "per_task": per_task,
     }
+    return report
 
 
 def level_retriever(corpus: dict[str, Any], level: int, workspace: Path) -> Retrieve:

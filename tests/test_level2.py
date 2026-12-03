@@ -604,3 +604,23 @@ def test_internal_failure_after_the_model_was_called_keeps_the_counts(
     assert result.diagnostics.fallback_reason == "level2_internal_failure"
     assert result.diagnostics.llm_call_count == 3
     assert result.artifact["retrieval"]["level"] == 0
+
+
+def test_drift_flagged_claims_are_counted_in_the_diagnostics(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [
+        plan(),
+        assess(),
+        compose(
+            [
+                claim("Rotate every 7 days", ["e1"]),
+                claim("Rotate every 90 days", ["e1"]),
+            ]
+        ),
+    ]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request())
+
+    assert result.diagnostics.claims_drift_flagged == 1  # "7" is not in the excerpt

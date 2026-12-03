@@ -346,6 +346,8 @@ def test_config_bounds_are_enforced() -> None:
         {"max_candidates": 51},
         {"deadline_seconds": 0},
         {"call_timeout_seconds": -1},
+        {"excerpt_chars": 100},
+        {"excerpt_chars": 4001},
     ]
     for bad in cases:
         with pytest.raises(ValueError):
@@ -647,3 +649,21 @@ def test_a_slightly_noisy_reply_still_completes_the_pipeline() -> None:
 
     assert result.fallback_reason is None
     assert result.composition is not None and len(result.composition.claims) == 1
+
+
+def test_the_excerpt_window_is_configurable() -> None:
+    long = "start " + "w" * 3000 + " end"
+    small, provider_small, _ = make(
+        [plan("q"), assess()], {"q": [cand("a", long)]}, excerpt_chars=200
+    )
+    large, provider_large, _ = make(
+        [plan("q"), assess()], {"q": [cand("a", long)]}, excerpt_chars=1500
+    )
+
+    small.run("x")
+    large.run("x")
+
+    small_prompt = provider_small.requests[1].messages[1].content
+    large_prompt = provider_large.requests[1].messages[1].content
+    assert "w" * 201 not in small_prompt and "w" * 150 in small_prompt
+    assert "w" * 1400 in large_prompt and "w" * 1501 not in large_prompt

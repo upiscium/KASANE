@@ -69,6 +69,9 @@ class LibrarianConfig:
     plan_max_output_tokens: int = 300
     assess_max_output_tokens: int = 600
     compose_max_output_tokens: int = 1200
+    # How much of each record the model sees (characters).  512 matches the
+    # capsule excerpt bound; the A/B in evaluation/caller-load varies it.
+    excerpt_chars: int = 512
 
     def __post_init__(self) -> None:
         if not 2 <= self.max_calls <= 10:
@@ -77,6 +80,8 @@ class LibrarianConfig:
             raise ValueError("max_rounds must be in 1..5")
         if not 1 <= self.max_candidates <= 50:
             raise ValueError("max_candidates must be in 1..50")
+        if not 128 <= self.excerpt_chars <= 4000:
+            raise ValueError("excerpt_chars must be in 128..4000")
         if self.deadline_seconds <= 0 or self.call_timeout_seconds <= 0:
             raise ValueError("deadlines must be positive")
 
@@ -269,7 +274,7 @@ class Librarian:
         ids = [f"e{index}" for index in range(1, len(candidates) + 1)]
         blocks = [
             f"{EVIDENCE_OPEN} id={evidence_id}>>>\n{_neutralise(c.title)}\n"
-            f"{_neutralise(c.excerpt)[:MAX_EXCERPT_CHARS]}\n{EVIDENCE_CLOSE}"
+            f"{_neutralise(c.excerpt)[: self._config.excerpt_chars]}\n{EVIDENCE_CLOSE}"
             for evidence_id, c in zip(ids, candidates, strict=True)
         ]
         user = "\n".join(
@@ -304,7 +309,7 @@ class Librarian:
         ids = [f"e{index}" for index in range(1, len(candidates) + 1)]
         blocks = [
             f"{EVIDENCE_OPEN} id={evidence_id}>>>\n{_neutralise(c.title)}\n"
-            f"{_neutralise(c.excerpt)[:MAX_EXCERPT_CHARS]}\n{EVIDENCE_CLOSE}"
+            f"{_neutralise(c.excerpt)[: self._config.excerpt_chars]}\n{EVIDENCE_CLOSE}"
             for evidence_id, c in zip(ids, candidates, strict=True)
         ]
         notes: list[str] = []
