@@ -590,6 +590,23 @@ class Level0RetrievalService:
 LEVEL2_HITS_PER_QUERY = 6
 
 
+def _claims_lost(outcome: Any, capsule: dict[str, Any]) -> int:
+    """Model-written claims that did not reach the capsule, for any reason.
+
+    Invalid or uncited claims, claims cut by the budget and claims whose
+    evidence did not fit all count (the capsule reports them together).
+    """
+
+    composition = outcome.composition
+    kept = sum(
+        1
+        for field in ("critical_facts", "constraints", "pitfalls")
+        for claim in capsule.get(field, [])
+        if str(claim.get("id", "")).startswith("l2-")
+    )
+    return int(composition.dropped_claims) + max(0, len(composition.claims) - kept)
+
+
 class Level1RetrievalService:
     """Hybrid Level 1 retrieval; Level 0 remains the safe fallback boundary."""
 
@@ -891,6 +908,7 @@ class Level1RetrievalService:
         path: tuple[int, ...],
         started: float,
     ) -> tuple[str | None, RetrievalResult | None, LibrarianDiagnostics | None]:
+        librarian_diagnostics: LibrarianDiagnostics | None = None
         try:
             records = self.level0.repository.list_knowledge()
             eligible, counts = self.level0._eligible_records(records, request)
@@ -908,6 +926,7 @@ class Level1RetrievalService:
                 monotonic=self.level0._monotonic,
             )
             outcome = librarian.run(request.query, task_text=task_text, compose=True)
+            librarian_diagnostics = outcome.diagnostics
             if outcome.fallback_reason is not None:
                 return outcome.fallback_reason, None, outcome.diagnostics
             if outcome.composition is None:
@@ -932,12 +951,13 @@ class Level1RetrievalService:
                     level=2,
                     path=path,
                     level2=outcome.diagnostics,
-                    claims_dropped=outcome.composition.dropped_claims,
+                    claims_dropped=_claims_lost(outcome, capsule),
                 ),
                 None,
             )
         except Exception:  # noqa: BLE001 - internal failures fall back safely
-            return "level2_internal_failure", None, None
+            # Keep the model call counts if the model had already been called.
+            return "level2_internal_failure", None, librarian_diagnostics
 
     def _lexical_retriever(self, by_ref: Mapping[str, KnowledgeRecord]) -> Retriever:
         """Deterministic, eligibility-gated search for the Librarian's queries."""

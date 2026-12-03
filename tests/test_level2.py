@@ -325,6 +325,8 @@ def test_conflicts_are_reported_with_both_evidence_refs_and_never_resolved(
     assert item["evidence_refs"] == ["evidence-1", "evidence-2"]
     assert "300 vs 60" in item["question"]
     assert capsule["retrieval"]["terminal_reason"] == "conflict"
+    # All evidence was delivered: a reported conflict does not degrade the capsule.
+    assert capsule["status"] == "complete"
 
 
 def test_a_conflict_is_hidden_when_one_side_is_cut_by_the_evidence_cap(
@@ -339,6 +341,8 @@ def test_a_conflict_is_hidden_when_one_side_is_cut_by_the_evidence_cap(
 
     assert capsule is not None and selected == 1
     assert not [u for u in capsule["unresolved"] if u["kind"] == "conflicting_evidence"]
+    hidden = next(u for u in capsule["unresolved"] if u["id"] == "l2-conflict-hidden")
+    assert "1 conflict(s)" in hidden["question"]
     assert capsule["status"] == "degraded"
 
 
@@ -553,3 +557,50 @@ def test_cutting_cited_evidence_still_marks_the_capsule_degraded(
     assert capsule["status"] == "degraded"
     assert capsule["retrieval"]["terminal_reason"] == "budget_limited"
     assert any(u["id"] == "l2-claims" for u in capsule["unresolved"])
+
+
+def test_claims_dropped_counts_every_claim_that_did_not_reach_the_capsule(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [
+        plan(),
+        assess(),
+        compose([claim("kept", ["e1"]), claim("uncited", ["e9"])]),
+    ]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request())
+
+    assert result.diagnostics.claims_dropped == 1  # the uncited one only
+
+    script2 = [
+        plan("rotation"),
+        assess(),
+        compose(
+            [claim("first", ["e1"]), claim("second", ["e2"]), claim("bad", ["e9"])]
+        ),
+    ]
+    service2, _ = thorough(repository, tmp_path, script2)
+    cut = service2.retrieve(request(max_evidence_items=1))
+
+    assert cut.diagnostics.claims_dropped == 2  # invalid + cut with its evidence
+
+
+def test_internal_failure_after_the_model_was_called_keeps_the_counts(
+    repository: VaultRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import kasane.retrieval.service as service_module
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise KeyError("diverged index")
+
+    monkeypatch.setattr(service_module, "assemble_level2", boom)
+    service, _ = thorough(
+        repository, tmp_path, [plan(), assess(), compose([claim("x")])]
+    )
+
+    result = service.retrieve(request())
+
+    assert result.diagnostics.fallback_reason == "level2_internal_failure"
+    assert result.diagnostics.llm_call_count == 3
+    assert result.artifact["retrieval"]["level"] == 0

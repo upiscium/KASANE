@@ -145,6 +145,17 @@ def _payload(
             )
         else:
             hidden_conflicts += 1
+    if hidden_conflicts:
+        unresolved.append(
+            {
+                "id": "l2-conflict-hidden",
+                "kind": "insufficient_evidence",
+                "question": f"{hidden_conflicts} conflict(s) between evidence items "
+                "were left out because one side did not fit the evidence limit",
+                "knowledge_refs": [],
+                "evidence_refs": [],
+            }
+        )
     for number, missing in enumerate(assessment.missing, start=1):
         unresolved.append(
             {

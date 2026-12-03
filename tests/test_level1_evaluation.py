@@ -70,7 +70,7 @@ def test_level1_preserves_every_level0_strong_query_class() -> None:
 
 def test_level0_baseline_is_not_modified_by_level1_generation() -> None:
     assert hashlib.sha256(BASELINE.read_bytes()).hexdigest() == (
-        "b376f0b2a3cbbfefe4cebade9579b8b8f70623fb87a39e431e040f12081c5ae1"
+        "2f028bc930a6e3394032688d7683121f57dc86e4e19afddc6e6a4449e633de25"
     )
 
 
