@@ -124,7 +124,9 @@ def test_the_plain_provider_passes_the_existing_provider_validation(fake: Fake) 
     identity = validate_embedding_provider(provider)
 
     assert identity.embedding_dimension == 3 and identity.model_id == "m"
-    assert provider.provider_id.startswith("openai-compatible-embeddings:127.0.0.1")
+    assert provider.provider_id.startswith(
+        "openai-compatible-embeddings:http://127.0.0.1"
+    )
     assert embed_documents(provider, ["a", "bb"]) == ((1.0, 0.0, 1.0), (2.0, 1.0, 1.0))
     assert embed_query(provider, "xyz") == (3.0, 0.0, 1.0)
     request = fake.posts[0]
@@ -559,3 +561,37 @@ def test_the_environment_can_set_the_rerank_document_size(fake: Fake) -> None:
                 "KASANE_RERANK_DOCUMENT_BYTES": "lots",
             }
         )
+
+
+def test_http_and_https_endpoints_have_different_identities() -> None:
+    a = OpenAICompatibleEmbeddings("http://gw.example/v1", "m", dimension=3)
+    b = OpenAICompatibleEmbeddings("https://gw.example/v1", "m", dimension=3)
+
+    assert a.provider_id != b.provider_id  # the derived index is not shared
+
+
+def test_a_document_that_shortens_to_nothing_is_a_clear_error(fake: Fake) -> None:
+    reranker = EmbeddingReranker(plain(fake), max_document_bytes=1)
+
+    with pytest.raises(EmbeddingValidationError, match="empty after shortening"):
+        reranker.rerank("q", candidates("あい"))
+    assert fake.posts == []
+
+
+def test_the_document_limit_with_a_native_endpoint_is_refused(fake: Fake) -> None:
+    with pytest.raises(EmbeddingValidationError, match="embedding-based reranker"):
+        level1_providers_from_env(
+            {
+                "KASANE_EMBEDDING_BASE_URL": fake.url,
+                "KASANE_EMBEDDING_MODEL": "m",
+                "KASANE_EMBEDDING_DIMENSION": "3",
+                "KASANE_RERANK_BASE_URL": fake.url,
+                "KASANE_RERANK_MODEL": "rr",
+                "KASANE_RERANK_DOCUMENT_BYTES": "300",
+            }
+        )
+
+
+def test_a_bad_timeout_is_an_embedding_validation_error(fake: Fake) -> None:
+    with pytest.raises(EmbeddingValidationError):
+        plain(fake, timeout_seconds=0)

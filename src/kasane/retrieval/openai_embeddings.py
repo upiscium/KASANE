@@ -35,12 +35,21 @@ from .embeddings import (
     validate_embedding_vector,
     validate_provider_identity,
 )
-from .llm import validate_timeout
+from .llm import LLMValidationError, validate_timeout
 from .rerank import RerankCandidate, RerankedCandidate
 
 CAPABILITY_EMBEDDINGS = "embeddings"
 CAPABILITY_RERANK = "rerank"
 DEFAULT_TIMEOUT_SECONDS = 30.0
+
+
+def _timeout(value: float) -> float:
+    try:
+        return validate_timeout(value)
+    except LLMValidationError as error:
+        raise EmbeddingValidationError(str(error)) from error
+
+
 DEFAULT_BATCH_ITEMS = 32
 
 ENV_BASE_URL = "KASANE_EMBEDDING_BASE_URL"
@@ -57,7 +66,13 @@ ENV_RERANK_API_KEY = "KASANE_RERANK_API_KEY"
 
 @dataclass(frozen=True)
 class EmbeddingLimits:
-    """What the endpoint accepts per request (``None`` = not declared)."""
+    """What the endpoint accepts per request (``None`` = not declared).
+
+    Batch size, item bytes and batch bytes are enforced before a request is
+    sent.  The token limits are recorded for the operator but **not**
+    pre-enforced: the tokenizer is the endpoint's, so an input within the byte
+    limits can still be refused by it (HTTP 400, a provider failure).
+    """
 
     batch_items: int = DEFAULT_BATCH_ITEMS
     item_bytes: int | None = None
@@ -89,7 +104,7 @@ class OpenAICompatibleEmbeddings:
             self._endpoint = http_json.parse_base_url(base_url)
         except ValueError as error:
             raise EmbeddingValidationError(str(error)) from error
-        self._timeout = validate_timeout(timeout_seconds)
+        self._timeout = _timeout(timeout_seconds)
         self._api_key = api_key or None
         self._dialect = dialect
         self._model = model_id
@@ -114,7 +129,12 @@ class OpenAICompatibleEmbeddings:
                 f"the vector dimension of an OpenAI endpoint must be configured "
                 f"({ENV_DIMENSION})"
             )
-        self.provider_id = f"openai-compatible-embeddings:{self._endpoint.authority}"
+        # The scheme is part of the identity: it is persisted with the derived
+        # index, and http and https at one host may be different backends.
+        self.provider_id = (
+            f"openai-compatible-embeddings:"
+            f"{self._endpoint.scheme}://{self._endpoint.authority}"
+        )
         self.model_id = advertised
         self.embedding_dimension = dimension
         validate_provider_identity(self.provider_id, self.model_id, dimension)
@@ -291,7 +311,6 @@ class EmbeddingReranker:
     ) -> tuple[RerankedCandidate, ...]:
         if not candidates:
             return ()
-        query_vector = self._embeddings.embed_query(query)
         limit = self._max_document_bytes
         documents = [
             c.document
@@ -299,6 +318,12 @@ class EmbeddingReranker:
             else c.document.encode("utf-8")[:limit].decode("utf-8", "ignore")
             for c in candidates
         ]
+        if not all(documents):
+            raise EmbeddingValidationError(
+                f"a rerank document is empty after shortening to {limit} bytes; "
+                "the limit must exceed the width of its first character"
+            )
+        query_vector = self._embeddings.embed_query(query)
         vectors = self._embeddings.embed_documents(documents)
         scored = [
             RerankedCandidate(c.knowledge_ref, _cosine(query_vector, vector))
@@ -337,7 +362,7 @@ class OpenAICompatibleRerank:
             raise EmbeddingValidationError(str(error)) from error
         if not isinstance(model_id, str) or not model_id.strip():
             raise EmbeddingValidationError("model_id must be a non-empty string")
-        self._timeout = validate_timeout(timeout_seconds)
+        self._timeout = _timeout(timeout_seconds)
         self._api_key = api_key or None
         self.provider_id = f"openai-compatible-rerank:{self._endpoint.authority}"
         self.model_id = model_id
@@ -420,6 +445,11 @@ def level1_providers_from_env(
     rerank_model = environ.get(ENV_RERANK_MODEL)
     reranker: Any
     if rerank_url or rerank_model:
+        if environ.get(ENV_RERANK_DOCUMENT_BYTES):
+            raise EmbeddingValidationError(
+                f"{ENV_RERANK_DOCUMENT_BYTES} applies only to the embedding-based "
+                "reranker, not to a native rerank endpoint"
+            )
         if not rerank_url or not rerank_model:
             raise EmbeddingValidationError(
                 f"{ENV_RERANK_BASE_URL} and {ENV_RERANK_MODEL} must be set together"
