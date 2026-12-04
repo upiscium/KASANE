@@ -916,13 +916,18 @@ def test_the_mcp_backend_logs_beside_the_vault_or_where_the_environment_says(
 
 # -- byte ceiling (#92) --------------------------------------------------------
 def _assemble_with_ceiling(
-    repository: VaultRepository, ceiling: int | None
+    repository: VaultRepository,
+    ceiling: int | None,
+    claims: tuple[tuple[str, ...], ...] = (("e1",),),
 ) -> tuple[dict[str, Any] | None, int, int]:
     level0 = Level0RetrievalService(repository)
     req = parse_retrieval_request(request())
     refs = [r["knowledge_ref"] for r in CORPUS["records"][:3]]
     records = [repository.get_knowledge(r) for r in refs]
-    result = lib_result(records, [ComposedClaim("critical_fact", "kept", ("e1",))])
+    result = lib_result(
+        records,
+        [ComposedClaim("critical_fact", "kept", ids) for ids in claims],
+    )
     capsule, measurement, selected = assemble_level2(
         level0, req, records, result, (0, 2), BudgetAccountant(req, {}), ceiling
     )
@@ -958,3 +963,18 @@ def test_a_ceiling_never_removes_cited_evidence_or_claims(
     assert capsule is not None and selected == 1
     assert [c["statement"] for c in capsule["critical_facts"]] == ["kept"]
     assert capsule["status"] == "complete"
+
+
+def test_a_ceiling_keeps_every_cited_evidence_item(
+    repository: VaultRepository,
+) -> None:
+    capsule, selected, _ = _assemble_with_ceiling(
+        repository, 1, claims=(("e1",), ("e3",))
+    )
+
+    assert capsule is not None and selected == 2  # e1 and e3 stay, e2 is padding
+    assert len(capsule["critical_facts"]) == 2
+    refs = {k["id"] for k in capsule["knowledge_refs"]}
+    for fact in capsule["critical_facts"]:
+        assert set(fact["knowledge_refs"]) <= refs
+    validate_contract("context-capsule.schema.json", capsule)
