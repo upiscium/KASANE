@@ -14,6 +14,7 @@ import anyio
 from mcp.server.stdio import stdio_server
 
 from kasane.mcp_server import WriteAccess, build_server
+from kasane.retrieval.librarian import LibrarianConfig
 from kasane.retrieval.llm import LLMValidationError
 from kasane.retrieval.openai_llm import llm_provider_from_env
 from kasane.retrieval.request import parse_retrieval_request
@@ -188,13 +189,31 @@ def _retrieval_backend(
         parser.exit(2, f"kasane-mcp: invalid LLM configuration: {exc}\n")
     if provider is None:
         return level0
+    config = _librarian_config(parser, os.environ if environ is None else environ)
     print(
         f"kasane-mcp: Level 2 enabled with provider {provider.provider_id}, model "
         f"{provider.model_id}; modes auto/thorough may send knowledge text, including "
         "private knowledge, to this endpoint (docs/level-2-librarian.md)",
         file=sys.stderr,
     )
-    return Level1RetrievalService(level0, llm_provider=provider)
+    return Level1RetrievalService(
+        level0, llm_provider=provider, librarian_config=config
+    )
+
+
+def _librarian_config(
+    parser: argparse.ArgumentParser, environ: Mapping[str, str]
+) -> LibrarianConfig:
+    """Level 2 settings from the environment (defaults: the owner-approved ones)."""
+
+    chars = environ.get("KASANE_LEVEL2_EXCERPT_CHARS")
+    try:
+        return LibrarianConfig(
+            plan_uses_task=environ.get("KASANE_LEVEL2_PLAN_USES_TASK", "1") != "0",
+            excerpt_chars=int(chars) if chars else LibrarianConfig().excerpt_chars,
+        )
+    except ValueError as exc:
+        parser.exit(2, f"kasane-mcp: invalid Level 2 setting: {exc}\n")
 
 
 def _default_scope(

@@ -49,7 +49,6 @@ MAX_MISSING = 3
 MAX_CONFLICTS = 5
 MAX_REASON_CHARS = 300
 MAX_TASK_CHARS = 500
-MAX_EXCERPT_CHARS = 512
 MAX_CONTEXT_CHARS = 2000
 MAX_CLAIMS = 12
 MAX_STATEMENT_CHARS = 400
@@ -65,10 +64,15 @@ class LibrarianConfig:
     max_candidates: int = 12
     deadline_seconds: float = 30.0
     call_timeout_seconds: float = 30.0
-    plan_uses_task: bool = False
+    # Owner decision after the A/B in evaluation/caller-load (#85): the Plan call
+    # sees the caller's task text (summary, repository) by default.
+    plan_uses_task: bool = True
     plan_max_output_tokens: int = 300
     assess_max_output_tokens: int = 600
     compose_max_output_tokens: int = 1200
+    # How much of each record the model sees (characters).  512 matches the
+    # capsule excerpt bound; the A/B in evaluation/caller-load varies it.
+    excerpt_chars: int = 512
 
     def __post_init__(self) -> None:
         if not 2 <= self.max_calls <= 10:
@@ -77,6 +81,8 @@ class LibrarianConfig:
             raise ValueError("max_rounds must be in 1..5")
         if not 1 <= self.max_candidates <= 50:
             raise ValueError("max_candidates must be in 1..50")
+        if not 128 <= self.excerpt_chars <= 4000:
+            raise ValueError("excerpt_chars must be in 128..4000")
         if self.deadline_seconds <= 0 or self.call_timeout_seconds <= 0:
             raise ValueError("deadlines must be positive")
 
@@ -143,6 +149,8 @@ class LibrarianDiagnostics:
     rounds: int = 0
     plan_used_task: bool = False
     fallback_reason: str | None = None
+    # Which validation rule rejected the reply (never the model's own text).
+    fallback_detail: str | None = None
 
 
 @dataclass(frozen=True)
@@ -161,9 +169,10 @@ class LibrarianResult:
 
 
 class _Fallback(Exception):
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, detail: str | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.detail = detail
 
 
 class Librarian:
@@ -223,9 +232,11 @@ class Librarian:
                 )
         except _Fallback as fallback:
             diagnostics.fallback_reason = fallback.reason
-        except LLMValidationError:
+            diagnostics.fallback_detail = fallback.detail
+        except LLMValidationError as error:
             # A reply that parsed as JSON but broke the fixed shape or bounds.
             diagnostics.fallback_reason = FALLBACK_INVALID
+            diagnostics.fallback_detail = str(error)[:200]
         return LibrarianResult(
             tuple(candidates), plan, assessment, diagnostics, composition
         )
@@ -269,7 +280,7 @@ class Librarian:
         ids = [f"e{index}" for index in range(1, len(candidates) + 1)]
         blocks = [
             f"{EVIDENCE_OPEN} id={evidence_id}>>>\n{_neutralise(c.title)}\n"
-            f"{_neutralise(c.excerpt)[:MAX_EXCERPT_CHARS]}\n{EVIDENCE_CLOSE}"
+            f"{_neutralise(c.excerpt)[: self._config.excerpt_chars]}\n{EVIDENCE_CLOSE}"
             for evidence_id, c in zip(ids, candidates, strict=True)
         ]
         user = "\n".join(
@@ -304,7 +315,7 @@ class Librarian:
         ids = [f"e{index}" for index in range(1, len(candidates) + 1)]
         blocks = [
             f"{EVIDENCE_OPEN} id={evidence_id}>>>\n{_neutralise(c.title)}\n"
-            f"{_neutralise(c.excerpt)[:MAX_EXCERPT_CHARS]}\n{EVIDENCE_CLOSE}"
+            f"{_neutralise(c.excerpt)[: self._config.excerpt_chars]}\n{EVIDENCE_CLOSE}"
             for evidence_id, c in zip(ids, candidates, strict=True)
         ]
         notes: list[str] = []
@@ -393,11 +404,13 @@ class Librarian:
             response = self._provider.complete(request, timeout_seconds=timeout)
             checked: LLMResponse = validate_llm_response(response, request)
         except TimeoutError as error:
-            raise _Fallback(FALLBACK_DEADLINE) from error
+            raise _Fallback(FALLBACK_DEADLINE, "TimeoutError") from error
         except (RuntimeError, ConnectionError) as error:
-            raise _Fallback(FALLBACK_PROVIDER) from error
+            # The adapters never put response bodies or keys in these messages.
+            detail = f"{type(error).__name__}: {str(error)[:160]}"
+            raise _Fallback(FALLBACK_PROVIDER, detail) from error
         except ValueError as error:  # includes LLMValidationError
-            raise _Fallback(FALLBACK_INVALID) from error
+            raise _Fallback(FALLBACK_INVALID, str(error)[:200]) from error
         diagnostics.input_tokens += checked.input_tokens or 0
         diagnostics.output_tokens += checked.output_tokens or 0
         return checked.text

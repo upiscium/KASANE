@@ -238,7 +238,7 @@ def test_a_budget_that_cannot_hold_level2_falls_back(
     repository: VaultRepository, tmp_path: Path
 ) -> None:
     long_context = "x" * 1500
-    script = [plan(), assess(), compose(context=long_context)]
+    script = [plan(), assess(), compose([claim("kept")], context=long_context)]
     service, _ = thorough(repository, tmp_path, script)
 
     result = service.retrieve(request(max_tokens=400, max_bytes=1500))
@@ -604,3 +604,123 @@ def test_internal_failure_after_the_model_was_called_keeps_the_counts(
     assert result.diagnostics.fallback_reason == "level2_internal_failure"
     assert result.diagnostics.llm_call_count == 3
     assert result.artifact["retrieval"]["level"] == 0
+
+
+def test_drift_flagged_claims_are_counted_in_the_diagnostics(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [
+        plan(),
+        assess(),
+        compose(
+            [
+                claim("Rotate every 7 days", ["e1"]),
+                claim("Rotate every 90 days", ["e1"]),
+            ]
+        ),
+    ]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request())
+
+    assert result.diagnostics.claims_drift_flagged == 1  # "7" is not in the excerpt
+
+
+def test_a_composition_without_valid_claims_falls_back(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, _ = thorough(
+        repository, tmp_path, [plan(), assess(), compose([claim("uncited", ["e9"])])]
+    )
+
+    result = service.retrieve(request())
+
+    assert result.artifact["retrieval"]["level"] == 0
+    assert result.diagnostics.fallback_reason == "level2_no_valid_claims"
+    assert result.diagnostics.llm_call_count == 3
+
+
+def test_level2_does_not_turn_a_no_match_into_a_match(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    # Level 0 finds nothing for the query; the model rewrites it into something
+    # that hits unrelated records, but judges the evidence insufficient.
+    script = [plan("rotation"), assess(False), compose([claim("rotate every 90 days")])]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request("quantum zebra nebula"))
+
+    capsule = result.artifact
+    assert capsule["status"] == "failed" and capsule["knowledge_refs"] == []
+    assert capsule["retrieval"]["level"] == 0
+    assert result.diagnostics.fallback_reason == "level2_insufficient"
+
+
+def test_a_rewritten_query_may_rescue_a_no_match_when_the_evidence_is_sufficient(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [plan("rotation"), assess(True), compose([claim("rotate every 90 days")])]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request("quantum zebra nebula"))
+
+    assert result.artifact["retrieval"]["level"] == 2
+    assert result.diagnostics.fallback_reason is None
+
+
+def test_the_validation_rule_that_rejected_a_reply_is_reported_without_model_text(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    bad = json.dumps({"rewritten_query": "", "sub_queries": []})
+    service, _ = thorough(repository, tmp_path, [bad])
+
+    result = service.retrieve(request())
+
+    detail = result.diagnostics.fallback_detail
+    assert result.diagnostics.fallback_reason == "level2_invalid_output"
+    assert detail is not None and "rewritten_query" in detail
+
+
+def test_level2_settings_come_from_the_environment_with_the_approved_defaults() -> None:
+    import argparse
+
+    from kasane.mcp_server.__main__ import _librarian_config
+
+    parser = argparse.ArgumentParser()
+
+    default = _librarian_config(parser, {})
+    custom = _librarian_config(
+        parser,
+        {"KASANE_LEVEL2_PLAN_USES_TASK": "0", "KASANE_LEVEL2_EXCERPT_CHARS": "1500"},
+    )
+
+    assert (default.plan_uses_task, default.excerpt_chars) == (True, 512)
+    assert (custom.plan_uses_task, custom.excerpt_chars) == (False, 1500)
+    for bad in (
+        {"KASANE_LEVEL2_EXCERPT_CHARS": "50"},
+        {"KASANE_LEVEL2_EXCERPT_CHARS": "x"},
+    ):
+        with pytest.raises(SystemExit) as exit_info:
+            _librarian_config(parser, bad)
+        assert exit_info.value.code == 2
+
+
+def test_the_backend_passes_the_level2_settings_to_the_service(
+    repository: VaultRepository,
+) -> None:
+    import argparse
+
+    from kasane.mcp_server.__main__ import _retrieval_backend
+
+    backend = _retrieval_backend(
+        argparse.ArgumentParser(),
+        Level0RetrievalService(repository),
+        {
+            "KASANE_LLM_BASE_URL": "http://llm.internal:8080/v1",
+            "KASANE_LLM_MODEL": "m",
+            "KASANE_LEVEL2_PLAN_USES_TASK": "0",
+        },
+    )
+
+    assert isinstance(backend, Level1RetrievalService)
+    assert backend.librarian_config.plan_uses_task is False
