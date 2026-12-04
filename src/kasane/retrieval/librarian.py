@@ -65,7 +65,9 @@ class LibrarianConfig:
     max_candidates: int = 12
     deadline_seconds: float = 30.0
     call_timeout_seconds: float = 30.0
-    plan_uses_task: bool = False
+    # Owner decision after the A/B in evaluation/caller-load (#85): the Plan call
+    # sees the caller's task text (summary, repository) by default.
+    plan_uses_task: bool = True
     plan_max_output_tokens: int = 300
     assess_max_output_tokens: int = 600
     compose_max_output_tokens: int = 1200

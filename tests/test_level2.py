@@ -679,3 +679,48 @@ def test_the_validation_rule_that_rejected_a_reply_is_reported_without_model_tex
     detail = result.diagnostics.fallback_detail
     assert result.diagnostics.fallback_reason == "level2_invalid_output"
     assert detail is not None and "rewritten_query" in detail
+
+
+def test_level2_settings_come_from_the_environment_with_the_approved_defaults() -> None:
+    import argparse
+
+    from kasane.mcp_server.__main__ import _librarian_config
+
+    parser = argparse.ArgumentParser()
+
+    default = _librarian_config(parser, {})
+    custom = _librarian_config(
+        parser,
+        {"KASANE_LEVEL2_PLAN_USES_TASK": "0", "KASANE_LEVEL2_EXCERPT_CHARS": "1500"},
+    )
+
+    assert (default.plan_uses_task, default.excerpt_chars) == (True, 512)
+    assert (custom.plan_uses_task, custom.excerpt_chars) == (False, 1500)
+    for bad in (
+        {"KASANE_LEVEL2_EXCERPT_CHARS": "50"},
+        {"KASANE_LEVEL2_EXCERPT_CHARS": "x"},
+    ):
+        with pytest.raises(SystemExit) as exit_info:
+            _librarian_config(parser, bad)
+        assert exit_info.value.code == 2
+
+
+def test_the_backend_passes_the_level2_settings_to_the_service(
+    repository: VaultRepository,
+) -> None:
+    import argparse
+
+    from kasane.mcp_server.__main__ import _retrieval_backend
+
+    backend = _retrieval_backend(
+        argparse.ArgumentParser(),
+        Level0RetrievalService(repository),
+        {
+            "KASANE_LLM_BASE_URL": "http://llm.internal:8080/v1",
+            "KASANE_LLM_MODEL": "m",
+            "KASANE_LEVEL2_PLAN_USES_TASK": "0",
+        },
+    )
+
+    assert isinstance(backend, Level1RetrievalService)
+    assert backend.librarian_config.plan_uses_task is False

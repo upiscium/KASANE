@@ -1,0 +1,48 @@
+# Level 2 A/B: task text and excerpt window (#85)
+
+Question (docs/level-2-librarian.md, decision 6): should the Plan call see the caller's `task` text, and how much of each record should the model see? Corpus `caller-load-1` (19 records, 18 tasks, see [`README.md`](README.md)), mode `thorough`, `level2_policy="always"`, OpenAI-compatible endpoint without `response_format`, temperature 0, one run per condition (two earlier runs of the same condition gave identical numbers). Raw reports: [`ab-qwen3-4b-instruct-2507.json`](ab-qwen3-4b-instruct-2507.json) / [`.md`](ab-qwen3-4b-instruct-2507.md) and [`ab-qwen3.8-27b.json`](ab-qwen3.8-27b.json) / [`.md`](ab-qwen3.8-27b.md). Regenerate with `python -m kasane.evaluation.librarian_ab` (output varies a little between runs; timings always do).
+
+## Results
+
+`qwen3-4b-instruct-2507` (all four conditions):
+
+| Condition | Fact retention | Recall | Drift-flag rate | Mean / p95 time | Capsule bytes | Fallbacks |
+| --- | ---: | ---: | ---: | --- | ---: | --- |
+| Level 0 (baseline) | 0.823 | 0.958 | - | - | 1,506 | - |
+| Level 1 (baseline) | 0.781 | 0.917 | - | - | - | - |
+| task off, 512 chars | 0.823 | 0.917 | 0.118 | 6.7 s / 10.2 s | 2,692 | 1 insufficient, 1 invalid output |
+| **task on, 512 chars** | **0.865** | **0.979** | **0.065** | **5.5 s / 9.2 s** | 2,502 | 1 insufficient, 2 invalid output |
+| task off, 1500 chars | 0.875 | 0.958 | 0.152 | 9.0 s / 13.7 s | 2,962 | 1 invalid output, 2 no valid claims |
+| task on, 1500 chars | 0.875 | 0.958 | 0.175 | 7.3 s / 11.5 s | 2,686 | 2 invalid output, 2 no valid claims |
+
+`qwen3.8-27b` (512-character window only):
+
+| Condition | Fact retention | Recall | Drift-flag rate | Mean / p95 time | Capsule bytes | Fallbacks |
+| --- | ---: | ---: | ---: | --- | ---: | --- |
+| task off, 512 chars | 0.865 | 0.958 | 0.000 | 16.3 s / 30.1 s | 2,488 | 2 deadline, 2 no valid claims |
+| task on, 512 chars | 0.865 | 0.958 | 0.000 | 16.4 s / 30.1 s | 2,463 | 2 deadline, 2 no valid claims |
+
+Subsets (fact retention / recall):
+
+| Condition | Ambiguous queries (t01-t04) | Long bodies (t16-t18) | Others |
+| --- | --- | --- | --- |
+| 4B task off, 512 | 0.833 / 0.667 | 0.278 / 1.0 | 1.0 / 1.0 |
+| 4B task on, 512 | 1.000 / 0.917 | 0.278 / 1.0 | 1.0 / 1.0 |
+| 4B task off, 1500 | 0.833 / 0.833 | 0.556 / 1.0 | 1.0 / 1.0 |
+| 4B task on, 1500 | 0.833 / 0.833 | 0.556 / 1.0 | 1.0 / 1.0 |
+| 27B task off, 512 | 1.000 / 0.833 | 0.278 / 1.0 | 1.0 / 1.0 |
+| 27B task on, 512 | 1.000 / 0.833 | 0.278 / 1.0 | 1.0 / 1.0 |
+
+"No match" accuracy is 1.0 in every condition (after the fix that keeps a truthful no-match when Level 2 would only find records through a rewritten query).
+
+## Reading
+
+- **Task text:** with the small model at the default window it lifted the ambiguous queries (retention 0.83 to 1.00, recall 0.67 to 0.92), lowered the drift-flag rate and was not slower. At 1500 characters it made no difference for the small model, and none for the large one (which already disambiguates). It never hurt retention or recall. **Adopted by default** (owner decision).
+- **Window:** 1500 characters doubled retention on long bodies (0.28 to 0.56) for the small model, at about a third more time, 1.7x the input tokens and a higher drift-flag rate. **Default stays 512**; 1500 is an opt-in.
+- **Speed:** the 27B model is about 3x slower and hit the 30 s whole-request deadline on the two long-body tasks (falling back to Level 0 truthfully). The small model fits the deadline comfortably (p95 about 10 s).
+- **Capsule size:** a Level 2 capsule is larger than a Level 0 one on this corpus (about 2.5 KB against 1.5 KB) because it carries claims and evidence excerpts. Level 2 improves retention and disambiguation, **not** caller size, yet; shrinking the capsule (for example evidence by reference when a claim already carries the fact) is open.
+- **Fallbacks:** the small model sometimes answers in prose instead of JSON (`response is not a JSON object`, 1-2 tasks per condition); the large one never did.
+
+## Caveats
+
+18 tasks, one run per condition: one task is 0.05, so differences of 0.02-0.04 are one or two tasks. Two models, one corpus, synthetic data. Temperature 0 makes repeated runs nearly identical, so repeats do not estimate variance. The 27B model was not run at 1500 characters. Runs interrupted by a DNS failure on the model host were discarded and re-run (the runner now retries provider failures, aborts a condition on a persistent outage and warns in the table); the `level2_deadline` entries for the 27B model are slowness, not an outage, but the table's warning also flags them.
