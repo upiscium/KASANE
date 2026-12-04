@@ -48,4 +48,4 @@ Open (measured by the A/B, not fixed here): the model only sees a 512-character 
 
 ## Not covered yet
 
-Embedding and rerank adapters (the rest of Issue #68).
+Embedding and rerank adapters: see [`embedding-provider.md`](embedding-provider.md) (Issue #82).

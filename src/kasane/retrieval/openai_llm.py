@@ -9,14 +9,11 @@ exception types retrieval already treats as provider failures
 
 from __future__ import annotations
 
-import http.client
 import json
-import ssl
-import time
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlsplit
 
+from . import http_json
 from .llm import (
     CAPABILITY_CHAT,
     CAPABILITY_JSON,
@@ -26,7 +23,6 @@ from .llm import (
     validate_timeout,
 )
 
-MAX_RESPONSE_BYTES = 1_048_576
 ENV_BASE_URL = "KASANE_LLM_BASE_URL"
 ENV_MODEL = "KASANE_LLM_MODEL"
 ENV_API_KEY = "KASANE_LLM_API_KEY"
@@ -50,25 +46,15 @@ class OpenAICompatibleLLM:
         api_key: str | None = None,
         json_mode: bool = True,
     ) -> None:
-        parts = urlsplit(base_url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise LLMValidationError("base_url must be an http(s) URL")
-        if parts.username or parts.password or parts.query or parts.fragment:
-            raise LLMValidationError(
-                "base_url must not carry credentials, a query or a fragment"
-            )
+        try:
+            self._endpoint = http_json.parse_base_url(base_url)
+        except ValueError as error:
+            raise LLMValidationError(str(error)) from error
         if not isinstance(model_id, str) or not model_id.strip():
             raise LLMValidationError("model_id must be a non-empty string")
-        self._scheme = parts.scheme
-        self._host = parts.hostname
-        self._port = parts.port
-        self._path = parts.path.rstrip("/") + "/chat/completions"
         self._api_key = api_key or None
         self._json_mode = json_mode
-        authority = (
-            parts.hostname if parts.port is None else f"{parts.hostname}:{parts.port}"
-        )
-        self.provider_id = f"openai-compatible:{authority}"
+        self.provider_id = f"openai-compatible:{self._endpoint.authority}"
         self.model_id = model_id
         self.capabilities = frozenset(
             {CAPABILITY_CHAT, CAPABILITY_JSON} if json_mode else {CAPABILITY_CHAT}
@@ -91,40 +77,15 @@ class OpenAICompatibleLLM:
         return self._parse(payload)
 
     def _post(self, body: bytes, timeout: float) -> bytes:
-        connection: http.client.HTTPConnection
-        if self._scheme == "https":
-            connection = http.client.HTTPSConnection(
-                self._host,
-                self._port,
-                timeout=timeout,
-                context=ssl.create_default_context(),
-            )
-        else:
-            connection = http.client.HTTPConnection(
-                self._host, self._port, timeout=timeout
-            )
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-        try:
-            connection.request("POST", self._path, body=body, headers=headers)
-            response = connection.getresponse()
-            data = _read_bounded(response, time.monotonic() + timeout)
-            status = response.status
-        except TimeoutError as error:
-            raise TimeoutError("LLM provider timed out") from error
-        except (OSError, http.client.HTTPException) as error:
-            raise ConnectionError("LLM provider unreachable") from error
-        finally:
-            connection.close()
-        if len(data) > MAX_RESPONSE_BYTES:
-            raise RuntimeError("LLM provider response exceeds the size bound")
-        if 300 <= status < 400:
-            raise RuntimeError(f"LLM provider redirected (HTTP {status}); not followed")
-        if status >= 400:
-            # The body is not echoed: it may repeat the prompt or a credential.
-            raise RuntimeError(f"LLM provider returned HTTP {status}")
-        return data
+        return http_json.request(
+            self._endpoint,
+            "POST",
+            "/chat/completions",
+            body,
+            api_key=self._api_key,
+            timeout=timeout,
+            label="LLM provider",
+        )
 
     @staticmethod
     def _parse(payload: bytes) -> LLMResponse:
@@ -149,27 +110,6 @@ class OpenAICompatibleLLM:
             input_tokens=_count(usage.get("prompt_tokens")),
             output_tokens=_count(usage.get("completion_tokens")),
         )
-
-
-def _read_bounded(response: http.client.HTTPResponse, deadline: float) -> bytes:
-    """Read the body with a size bound AND a total deadline.
-
-    A socket timeout applies per read, so a server that trickles bytes could
-    otherwise hold the call open far beyond the requested timeout.
-    """
-
-    chunks: list[bytes] = []
-    size = 0
-    while True:
-        if time.monotonic() > deadline:
-            raise TimeoutError("LLM provider timed out")
-        chunk = response.read1(65536)
-        if not chunk:
-            return b"".join(chunks)
-        size += len(chunk)
-        if size > MAX_RESPONSE_BYTES:
-            return b"x" * (MAX_RESPONSE_BYTES + 1)
-        chunks.append(chunk)
 
 
 def _count(value: object) -> int | None:
