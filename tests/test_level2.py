@@ -724,3 +724,191 @@ def test_the_backend_passes_the_level2_settings_to_the_service(
 
     assert isinstance(backend, Level1RetrievalService)
     assert backend.librarian_config.plan_uses_task is False
+
+
+# -- run log ------------------------------------------------------------------
+def logged(
+    repository: VaultRepository, tmp_path: Path, script: list[Any]
+) -> tuple[Level1RetrievalService, ScriptedLLMProvider, Any]:
+    from kasane.retrieval.librarian_log import LibrarianLog
+
+    provider = ScriptedLLMProvider(script)
+    log = LibrarianLog(tmp_path / "run-log.jsonl")
+    service = Level1RetrievalService(
+        repository, llm_provider=provider, librarian_log=log
+    )
+    return service, provider, log
+
+
+def test_a_successful_level2_run_appends_exactly_one_chained_record(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, _, log = logged(
+        repository,
+        tmp_path,
+        [plan(), assess(), compose([claim("rotate every 90 days", ["e1"])])],
+    )
+
+    result = service.retrieve(request())
+
+    (record,) = log.records()
+    assert record["kind"] == "run" and record["prev"] == "0" * 64
+    assert result.diagnostics.librarian_run_id == record["run_id"]
+    assert result.diagnostics.run_log_error is None
+    assert record["outcome"]["result"] == "level2"
+    assert (record["outcome"]["level"], record["outcome"]["path"]) == (2, [0, 2])
+    assert record["llm"]["calls"] == 3
+    assert record["rounds"][0]["queries"] == ["TLS certificate rotation"]
+    refs = [c["ref"] for c in record["rounds"][0]["new_candidates"]]
+    assert TLS in refs and all(
+        len(c["excerpt_sha256"]) == 64 for c in record["rounds"][0]["new_candidates"]
+    )
+    (claim_record,) = record["composition"]["claims"]
+    assert claim_record["statement"] == "rotate every 90 days"
+    assert claim_record["evidence"][0]["ref"] == refs[0] and claim_record["drift"] == []
+    assert log.verify().ok
+    text = json.dumps(record)
+    body = CORPUS["records"][0]["body"]
+    assert (
+        body not in text
+        and "Rotate internal TLS certificates every 90 days." not in text
+    )
+
+
+def test_every_run_appends_one_more_record_to_the_same_chain(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [
+        plan(),
+        assess(),
+        compose([claim("a")]),
+        plan(),
+        assess(),
+        compose([claim("b")]),
+    ]
+    service, _, log = logged(repository, tmp_path, script)
+
+    service.retrieve(request())
+    service.retrieve(request())
+
+    first, second = log.records()
+    assert second["prev"] == first["digest"] and second["seq"] == 2
+    assert first["run_id"] != second["run_id"]
+    assert log.verify().ok
+
+
+def test_a_fallback_after_the_model_was_called_is_recorded_too(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, _, log = logged(repository, tmp_path, [plan(), assess(), "not json"])
+
+    result = service.retrieve(request())
+
+    (record,) = log.records()
+    assert record["outcome"]["result"] == "fallback"
+    assert record["outcome"]["fallback_reason"] == "level2_invalid_output"
+    assert record["outcome"]["fallback_detail"]
+    assert (record["outcome"]["level"], record["outcome"]["path"]) == (0, [0])
+    assert record["llm"]["calls"] == 3 and record["composition"] is None
+    assert result.artifact["retrieval"]["level"] == 0
+    assert result.diagnostics.librarian_run_id == record["run_id"]
+
+
+def test_dropped_claims_are_recorded(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [
+        plan(),
+        assess(),
+        compose([claim("kept", ["e1"]), claim("uncited", ["e9"])]),
+    ]
+    service, _, log = logged(repository, tmp_path, script)
+
+    service.retrieve(request())
+
+    (record,) = log.records()
+    assert record["composition"]["dropped_claims"] == 1
+    assert record["outcome"]["claims_lost"] == 1
+
+
+def test_nothing_is_logged_when_the_model_was_never_called(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    from kasane.retrieval.librarian_log import LibrarianLog
+
+    log = LibrarianLog(tmp_path / "run-log.jsonl")
+    needed = Level1RetrievalService(
+        repository, llm_provider=ScriptedLLMProvider([plan()]), librarian_log=log
+    )
+    unavailable = Level1RetrievalService(
+        repository, llm_provider=None, librarian_log=log
+    )
+
+    needed.retrieve(request("retry failed requests"))  # complete: no Level 2
+    unavailable.retrieve(request())  # no provider
+
+    assert log.records() == []
+
+
+def test_a_provider_failure_on_the_first_call_is_still_one_record(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, _, log = logged(repository, tmp_path, [RuntimeError("HTTP 500")])
+
+    service.retrieve(request())
+
+    (record,) = log.records()
+    assert record["outcome"]["fallback_reason"] == "level2_provider_failure"
+    assert "RuntimeError" in record["outcome"]["fallback_detail"]
+
+
+def test_a_failing_log_never_changes_the_capsule(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    from kasane.retrieval.librarian_log import LibrarianLog
+
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file where a directory is needed")
+    provider = ScriptedLLMProvider([plan(), assess(), compose([claim("rotate")])])
+    service = Level1RetrievalService(
+        repository,
+        llm_provider=provider,
+        librarian_log=LibrarianLog(blocker / "run-log.jsonl"),
+    )
+
+    result = service.retrieve(request())
+
+    assert result.artifact["retrieval"]["level"] == 2  # the capsule is unaffected
+    assert result.diagnostics.librarian_run_id is None
+    assert result.diagnostics.run_log_error is not None
+    assert not result.diagnostics.run_log_error.startswith("None")
+
+
+def test_the_mcp_backend_logs_beside_the_vault_or_where_the_environment_says(
+    repository: VaultRepository, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import argparse
+
+    from kasane.mcp_server.__main__ import _retrieval_backend
+
+    env = {
+        "KASANE_LLM_BASE_URL": "http://llm.internal:8080/v1",
+        "KASANE_LLM_MODEL": "m",
+    }
+    level0 = Level0RetrievalService(repository)
+
+    default = _retrieval_backend(argparse.ArgumentParser(), level0, env)
+    custom = _retrieval_backend(
+        argparse.ArgumentParser(),
+        level0,
+        {**env, "KASANE_LIBRARIAN_LOG": str(tmp_path / "elsewhere.jsonl")},
+    )
+
+    assert isinstance(default, Level1RetrievalService)
+    assert isinstance(custom, Level1RetrievalService)
+    assert default.librarian_log is not None and custom.librarian_log is not None
+    assert default.librarian_log.path == repository.database_path.with_suffix(
+        ".librarian-log.jsonl"
+    )
+    assert custom.librarian_log.path == tmp_path / "elsewhere.jsonl"
+    assert "librarian-log" in capsys.readouterr().err

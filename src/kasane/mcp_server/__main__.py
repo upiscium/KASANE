@@ -15,6 +15,7 @@ from mcp.server.stdio import stdio_server
 
 from kasane.mcp_server import WriteAccess, build_server
 from kasane.retrieval.librarian import LibrarianConfig
+from kasane.retrieval.librarian_log import LibrarianLog, default_log_path
 from kasane.retrieval.llm import LLMValidationError
 from kasane.retrieval.openai_llm import llm_provider_from_env
 from kasane.retrieval.request import parse_retrieval_request
@@ -189,15 +190,28 @@ def _retrieval_backend(
         parser.exit(2, f"kasane-mcp: invalid LLM configuration: {exc}\n")
     if provider is None:
         return level0
-    config = _librarian_config(parser, os.environ if environ is None else environ)
+    env = os.environ if environ is None else environ
+    config = _librarian_config(parser, env)
     print(
         f"kasane-mcp: Level 2 enabled with provider {provider.provider_id}, model "
         f"{provider.model_id}; modes auto/thorough may send knowledge text, including "
         "private knowledge, to this endpoint (docs/level-2-librarian.md)",
         file=sys.stderr,
     )
+    log_path = Path(
+        env.get("KASANE_LIBRARIAN_LOG")
+        or default_log_path(level0.repository.database_path)
+    )
+    print(
+        f"kasane-mcp: every Level 2 run is recorded in {log_path} "
+        "(inspect with `kasane-admin librarian-log`)",
+        file=sys.stderr,
+    )
     return Level1RetrievalService(
-        level0, llm_provider=provider, librarian_config=config
+        level0,
+        llm_provider=provider,
+        librarian_config=config,
+        librarian_log=LibrarianLog(log_path),
     )
 
 

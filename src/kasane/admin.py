@@ -14,10 +14,12 @@ import sqlite3
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from kasane.conditions import InvalidConditionError, validate_conditions
+from kasane.retrieval.librarian_log import LibrarianLog, default_log_path
 from kasane.trust import (
     OPERATOR_ACTOR,
     TrustPolicyConfig,
@@ -39,6 +41,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "init":
             payload = _init(parser, args)
+        elif args.command == "librarian-log":
+            payload, code = _librarian_log(args)
+            _emit(payload, as_json=args.json)
+            return code
         else:
             service = TrustService(
                 VaultRepository(_require_vault(parser, args.vault)), TrustPolicyConfig()
@@ -67,6 +73,23 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("status", help="write gates, counts by status, queue size")
     sub.add_parser("queue", help="T2 items awaiting human approval")
+    log = sub.add_parser(
+        "librarian-log",
+        help="inspect the Level 2 run log: list, show, verify, prune",
+    )
+    log.add_argument("--log", help="path of the run log (default: beside the Vault)")
+    log_sub = log.add_subparsers(dest="log_command", required=True)
+    listing = log_sub.add_parser("list", help="most recent records first")
+    listing.add_argument("--limit", type=int, default=20)
+    log_sub.add_parser("show", help="one run in full").add_argument("run_id")
+    log_sub.add_parser(
+        "verify", help="check digests and the chain (exit 1 on any problem)"
+    )
+    prune = log_sub.add_parser(
+        "prune", help="drop records older than a date (dry run unless --yes)"
+    )
+    prune.add_argument("--before", required=True, help="ISO date or timestamp (UTC)")
+    prune.add_argument("--yes", action="store_true", help="apply the prune")
     sub.add_parser(
         "conditions-audit",
         help="list stored records whose applies_when/counterconditions are malformed "
@@ -228,6 +251,64 @@ def _vault_path(value: str | None) -> Path:
     return Path(value).expanduser() if value else default_database_path()
 
 
+def _librarian_log(args: argparse.Namespace) -> tuple[Any, int]:
+    path = Path(args.log) if args.log else default_log_path(_vault_path(args.vault))
+    log = LibrarianLog(path)
+    command = args.log_command
+    if command == "verify":
+        result = log.verify()
+        return (
+            {
+                "ok": result.ok,
+                "records": result.records,
+                "head_digest": result.head_digest,
+                "problems": list(result.problems),
+            },
+            0 if result.ok else 1,
+        )
+    if command == "show":
+        for record in log.records():
+            if record.get("run_id") == args.run_id:
+                return record, 0
+        raise ValueError(f"no run {args.run_id} in {path}")
+    if command == "prune":
+        try:
+            before = datetime.fromisoformat(args.before)
+        except ValueError as error:
+            raise ValueError(f"--before is not an ISO date: {args.before}") from error
+        if before.tzinfo is None:
+            before = before.replace(tzinfo=UTC)
+        pruned = log.prune(before, apply=args.yes)
+        return (
+            {
+                "selected": pruned.selected,
+                "applied": pruned.applied,
+                "through_seq": pruned.through_seq,
+            },
+            0,
+        )
+    records = log.records()
+    rows = [_log_row(r) for r in reversed(records)][: max(1, args.limit)]
+    return rows, 0
+
+
+def _log_row(record: dict[str, Any]) -> dict[str, Any]:
+    outcome = record.get("outcome") or {}
+    claims = (record.get("composition") or {}).get("claims", [])
+    return {
+        "seq": record["seq"],
+        "at": record["at"],
+        "kind": record.get("kind"),
+        "run_id": record.get("run_id", "-"),
+        "result": outcome.get("fallback_reason") or outcome.get("result", "-"),
+        "level": outcome.get("level"),
+        "llm_calls": (record.get("llm") or {}).get("calls"),
+        "claims": len(claims),
+        "model": record.get("model_id", "-"),
+        "pruned": record.get("pruned_count"),
+    }
+
+
 def _conditions_audit(service: TrustService) -> list[dict[str, Any]]:
     """Records whose stored conditions violate the grammar (read-only)."""
 
@@ -317,6 +398,14 @@ def _line(item: dict[str, Any]) -> str:
         )
     if "reason" in item:
         return f"{item['knowledge_ref']} [{item['status']}]: {item['reason']}"
+    if "run_id" in item and "seq" in item:
+        if item["kind"] == "prune":
+            return f"{item['seq']:>6}  {item['at']}  prune  dropped {item['pruned']} records"
+        return (
+            f"{item['seq']:>6}  {item['at']}  {item['run_id'][:12]}  "
+            f"{item['result']:<26} L{item['level']}  calls={item['llm_calls']}  "
+            f"claims={item['claims']}  {item['model']}"
+        )
     return (
         f"{item['tier']}  {item['knowledge_ref']}  [{item['knowledge_type']}] "
         f"{item['title']}\n      successes={item['successes']} "

@@ -72,6 +72,8 @@ class RetrievalDiagnostics:
     claims_dropped: int = 0
     claims_drift_flagged: int = 0
     fallback_detail: str | None = None
+    librarian_run_id: str | None = None
+    run_log_error: str | None = None
 
 
 @dataclass(frozen=True)

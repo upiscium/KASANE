@@ -6,7 +6,7 @@ import math
 import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -32,7 +32,14 @@ from .librarian import (
     Librarian,
     LibrarianConfig,
     LibrarianDiagnostics,
+    LibrarianResult,
     Retriever,
+)
+from .librarian_log import (
+    LibrarianLog,
+    LibrarianLogError,
+    build_run_payload,
+    request_digest,
 )
 from .llm import LLMProvider
 from .models import (
@@ -591,6 +598,13 @@ class Level0RetrievalService:
 LEVEL2_HITS_PER_QUERY = 6
 
 
+def _task_text(request: RetrievalRequest) -> str | None:
+    task = request.task
+    if task is None:
+        return None
+    return " ".join(p for p in (task.summary, task.repository) if p) or None
+
+
 def _claims_lost(outcome: Any, capsule: dict[str, Any]) -> int:
     """Model-written claims that did not reach the capsule, for any reason.
 
@@ -623,12 +637,14 @@ class Level1RetrievalService:
         llm_provider: LLMProvider | None = None,
         librarian_config: LibrarianConfig | None = None,
         level2_policy: str = "needed",
+        librarian_log: LibrarianLog | None = None,
     ) -> None:
         if level2_policy not in ("needed", "always"):
             raise ValueError("level2_policy must be 'needed' or 'always'")
         # "needed": Level 2 only when the lower level left something unresolved.
         # "always": thorough requests always go through Level 2 (evaluation).
         self.level2_policy = level2_policy
+        self.librarian_log = librarian_log
         self.llm_provider = llm_provider
         self.librarian_config = librarian_config or LibrarianConfig()
         self.level0 = (
@@ -883,12 +899,22 @@ class Level1RetrievalService:
             if prior_reason is None:
                 return base
             return self._retime(base, started, fallback_reason=prior_reason)
-        reason, result, librarian = self._run_level2(request, base, path, started)
+        reason, result, librarian, outcome = self._run_level2(
+            request, base, path, started
+        )
+        final = result if result is not None else base
+        run_id, log_error = self._log_run(
+            request,
+            outcome,
+            None if result is not None else (reason or prior_reason),
+            final,
+            started,
+        )
         if result is not None:
-            return result
+            return self._with_run_log(result, run_id, log_error)
         fallback = self._retime(base, started, fallback_reason=reason or prior_reason)
         if librarian is None:
-            return fallback
+            return self._with_run_log(fallback, run_id, log_error)
         # The model was called even though Level 2 fell back: keep the counts.
         return replace(
             fallback,
@@ -900,8 +926,72 @@ class Level1RetrievalService:
                 librarian_rounds=librarian.rounds,
                 librarian_plan_used_task=librarian.plan_used_task,
                 fallback_detail=librarian.fallback_detail,
+                librarian_run_id=run_id,
+                run_log_error=log_error,
             ),
         )
+
+    @staticmethod
+    def _with_run_log(
+        result: RetrievalResult, run_id: str | None, log_error: str | None
+    ) -> RetrievalResult:
+        if run_id is None and log_error is None:
+            return result
+        return replace(
+            result,
+            diagnostics=replace(
+                result.diagnostics, librarian_run_id=run_id, run_log_error=log_error
+            ),
+        )
+
+    def _log_run(
+        self,
+        request: RetrievalRequest,
+        outcome: LibrarianResult | None,
+        final_reason: str | None,
+        final: RetrievalResult,
+        started: float,
+    ) -> tuple[str | None, str | None]:
+        """Append the run record (best effort: it never changes the capsule)."""
+
+        if (
+            self.librarian_log is None
+            or self.llm_provider is None
+            or outcome is None
+            or outcome.diagnostics.llm_calls == 0
+        ):
+            return None, None
+        try:
+            retrieval = final.artifact.get("retrieval", {})
+            if final_reason is None:
+                claims_lost = _claims_lost(outcome, final.artifact)
+            else:
+                claims_lost = (
+                    outcome.composition.dropped_claims if outcome.composition else 0
+                )
+            payload = build_run_payload(
+                request_mode=request.mode,
+                request_digest=request_digest(
+                    query=request.query,
+                    scope=request.scope,
+                    mode=request.mode,
+                    min_trust=request.min_trust,
+                    task_text=_task_text(request),
+                ),
+                provider_id=self.llm_provider.provider_id,
+                model_id=self.llm_provider.model_id,
+                config=asdict(self.librarian_config),
+                result=outcome,
+                final_reason=final_reason,
+                level=int(retrieval.get("level", 0)),
+                path=list(retrieval.get("path", [0])),
+                claims_lost=claims_lost,
+                elapsed_ms=max(0.0, (self.level0._monotonic() - started) * 1000),
+            )
+            record = self.librarian_log.append(payload)
+            return str(record["run_id"]), None
+        except (OSError, LibrarianLogError, KeyError, ValueError, TypeError) as error:
+            return None, f"{type(error).__name__}: {str(error)[:160]}"
 
     def _run_level2(
         self,
@@ -909,18 +999,19 @@ class Level1RetrievalService:
         base: RetrievalResult,
         path: tuple[int, ...],
         started: float,
-    ) -> tuple[str | None, RetrievalResult | None, LibrarianDiagnostics | None]:
+    ) -> tuple[
+        str | None,
+        RetrievalResult | None,
+        LibrarianDiagnostics | None,
+        LibrarianResult | None,
+    ]:
         librarian_diagnostics: LibrarianDiagnostics | None = None
+        librarian_outcome: LibrarianResult | None = None
         try:
             records = self.level0.repository.list_knowledge()
             eligible, counts = self.level0._eligible_records(records, request)
             by_ref = {record.knowledge_ref: record for record in eligible}
-            task = request.task
-            task_text = (
-                " ".join(p for p in (task.summary, task.repository) if p) or None
-                if task is not None
-                else None
-            )
+            task_text = _task_text(request)
             librarian = Librarian(
                 self.llm_provider,  # type: ignore[arg-type]
                 self._lexical_retriever(by_ref),
@@ -929,12 +1020,13 @@ class Level1RetrievalService:
             )
             outcome = librarian.run(request.query, task_text=task_text, compose=True)
             librarian_diagnostics = outcome.diagnostics
+            librarian_outcome = outcome
             if outcome.fallback_reason is not None:
-                return outcome.fallback_reason, None, outcome.diagnostics
+                return outcome.fallback_reason, None, outcome.diagnostics, outcome
             if outcome.composition is None:
-                return "level2_no_candidates", None, outcome.diagnostics
+                return "level2_no_candidates", None, outcome.diagnostics, outcome
             if not outcome.composition.claims:
-                return "level2_no_valid_claims", None, outcome.diagnostics
+                return "level2_no_valid_claims", None, outcome.diagnostics, outcome
             if (
                 base.artifact.get("status") == "failed"
                 and outcome.assessment is not None
@@ -943,14 +1035,14 @@ class Level1RetrievalService:
                 # The lower level found nothing and the Librarian agrees the
                 # evidence is not enough: keep the truthful "no match" instead of
                 # returning records that a rewritten query happened to hit.
-                return "level2_insufficient", None, outcome.diagnostics
+                return "level2_insufficient", None, outcome.diagnostics, outcome
             ranked = [by_ref[c.knowledge_ref] for c in outcome.candidates]
             accountant = BudgetAccountant(request, self.level0._token_counters)
             capsule, measurement, selected = assemble_level2(
                 self.level0, request, ranked, outcome, path, accountant
             )
             if capsule is None or measurement is None:
-                return "level2_budget", None, outcome.diagnostics
+                return "level2_budget", None, outcome.diagnostics, outcome
             return (
                 None,
                 self.level0._result(
@@ -968,10 +1060,16 @@ class Level1RetrievalService:
                     drift_flagged=sum(1 for c in outcome.composition.claims if c.drift),
                 ),
                 None,
+                outcome,
             )
         except Exception:  # noqa: BLE001 - internal failures fall back safely
             # Keep the model call counts if the model had already been called.
-            return "level2_internal_failure", None, librarian_diagnostics
+            return (
+                "level2_internal_failure",
+                None,
+                librarian_diagnostics,
+                librarian_outcome,
+            )
 
     def _lexical_retriever(self, by_ref: Mapping[str, KnowledgeRecord]) -> Retriever:
         """Deterministic, eligibility-gated search for the Librarian's queries."""

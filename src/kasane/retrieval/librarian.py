@@ -139,6 +139,14 @@ class Composition:
     dropped_claims: int
 
 
+@dataclass(frozen=True)
+class RoundTrace:
+    """One deterministic retrieval round: the queries and what they added."""
+
+    queries: tuple[str, ...]
+    new_refs: tuple[str, ...]
+
+
 @dataclass
 class LibrarianDiagnostics:
     """Internal counters; never part of a capsule."""
@@ -162,6 +170,7 @@ class LibrarianResult:
     assessment: Assessment | None
     diagnostics: LibrarianDiagnostics
     composition: Composition | None = None
+    rounds: tuple[RoundTrace, ...] = ()
 
     @property
     def fallback_reason(self) -> str | None:
@@ -201,6 +210,7 @@ class Librarian:
         assessment: Assessment | None = None
         composition: Composition | None = None
         candidates: list[Candidate] = []
+        rounds: list[RoundTrace] = []
         try:
             identity = self._identity()
             deadline = self._monotonic() + self._config.deadline_seconds
@@ -210,9 +220,9 @@ class Librarian:
                 query, task_text if use_task else None, identity, deadline, diagnostics
             )
             diagnostics.rounds = 1
-            candidates = self._retrieve(
-                [plan.rewritten_query, *plan.sub_queries], candidates
-            )
+            queries = [plan.rewritten_query, *plan.sub_queries]
+            candidates, trace = self._traced_retrieve(queries, candidates)
+            rounds.append(trace)
             if candidates:
                 assessment = self._assess(plan, candidates, deadline, diagnostics)
             else:
@@ -225,7 +235,10 @@ class Librarian:
                 and self._monotonic() < deadline
             ):
                 diagnostics.rounds += 1
-                candidates = self._retrieve(list(assessment.missing), candidates)
+                candidates, trace = self._traced_retrieve(
+                    list(assessment.missing), candidates
+                )
+                rounds.append(trace)
             if compose and candidates:
                 composition = self._compose(
                     query, assessment, candidates, deadline, diagnostics
@@ -238,7 +251,7 @@ class Librarian:
             diagnostics.fallback_reason = FALLBACK_INVALID
             diagnostics.fallback_detail = str(error)[:200]
         return LibrarianResult(
-            tuple(candidates), plan, assessment, diagnostics, composition
+            tuple(candidates), plan, assessment, diagnostics, composition, tuple(rounds)
         )
 
     # -- steps ---------------------------------------------------------------
@@ -360,6 +373,14 @@ class Librarian:
             for claim in parsed.claims
         )
         return Composition(parsed.context, claims, parsed.dropped_claims)
+
+    def _traced_retrieve(
+        self, queries: Sequence[str], seen: list[Candidate]
+    ) -> tuple[list[Candidate], RoundTrace]:
+        before = {c.knowledge_ref for c in seen}
+        merged = self._retrieve(queries, seen)
+        added = tuple(c.knowledge_ref for c in merged if c.knowledge_ref not in before)
+        return merged, RoundTrace(tuple(queries), added)
 
     def _retrieve(
         self, queries: Sequence[str], seen: list[Candidate]
@@ -627,6 +648,7 @@ __all__ = [
     "LibrarianResult",
     "Plan",
     "Retriever",
+    "RoundTrace",
     "parse_assessment",
     "parse_composition",
     "parse_plan",
