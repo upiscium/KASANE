@@ -31,12 +31,19 @@ def assemble_level2(
     result: LibrarianResult,
     path: tuple[int, ...],
     accountant: BudgetAccountant,
+    byte_ceiling: int | None = None,
 ) -> tuple[dict[str, Any] | None, Measurement | None, int]:
     """Build the Level 2 capsule, degrading until it fits the budget.
 
     ``ranked`` are the records behind ``result.candidates`` in the same order.
     Returns ``(None, None, 0)`` when nothing fits, so the caller falls back to
     the lower level's capsule instead of emitting a failed Level 2 one.
+
+    ``byte_ceiling`` (the lower level's capsule size for the same request) makes
+    Level 2 trim the evidence that no claim cites, from the end, until the
+    capsule is no larger than that.  It never removes cited evidence or claims,
+    so the result can still exceed the ceiling; the request budget stays the
+    only hard limit (#92).
     """
 
     composition = result.composition
@@ -52,7 +59,21 @@ def assemble_level2(
     cap = request.budget.max_evidence_items
     candidates = ranked[:cap]
     claim_total = len(composition.claims)
-    for selected_count in range(len(candidates), 0, -1):
+    start = len(candidates)
+    if byte_ceiling is not None:
+        # Uncited evidence is padding: trim it to the ceiling, never below the
+        # cited evidence.  The loop below then starts at that floor.
+        start = min(start, max(cited, 1))
+        for selected_count in range(len(candidates), start, -1):
+            base = level0._evidence_payload(
+                request, candidates[:selected_count], degraded=False, level=2, path=path
+            )
+            payload = _payload(base, result, selected_count, claim_total, False)
+            outcome = "degraded" if payload["status"] == "degraded" else "within_budget"
+            capsule, measurement = accountant.finalize(payload, outcome=outcome)
+            if measurement.fits and measurement.serialized_bytes <= byte_ceiling:
+                return capsule, measurement, selected_count
+    for selected_count in range(start, 0, -1):
         selected = candidates[:selected_count]
         degraded = cited > selected_count  # cited evidence had to be cut
         base = level0._evidence_payload(

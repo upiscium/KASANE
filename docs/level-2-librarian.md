@@ -112,7 +112,7 @@ Settled by the owner:
 6. **Use of the caller's `task` text as Plan input: enabled by default** (decided after the A/B, Issue #85). On the caller-load corpus with `qwen3-4b-instruct-2507` it lifted fact retention and recall on the ambiguous queries at the default window (retention 0.83 to 1.00, recall 0.67 to 0.92), lowered the drift-flag rate and was not slower; at a 1500-character window it made no difference. The text sent is `task.summary` and `task.repository`. Switch it off with `LibrarianConfig(plan_uses_task=False)` or `KASANE_LEVEL2_PLAN_USES_TASK=0`.
 7. **Excerpt window: default stays 512 characters.** 1500 characters doubled retention on long bodies (0.28 to 0.56) but cost about a third more time and 1.7x the input tokens, and raised the drift-flag rate: an opt-in for Vaults with long records (`KASANE_LEVEL2_EXCERPT_CHARS`, 128..4000). Numbers and caveats (one model, 18 tasks): [`evaluation/caller-load/AB.md`](../evaluation/caller-load/AB.md).
 
-Before Level 2 is recommended for general use: a smaller capsule (on this corpus a Level 2 capsule is larger than a Level 0 one, see the A/B) and a second model are still to be done.
+Level 2 trims the evidence that no claim cites, aiming at the lower level's capsule size for the same request (#92, measured in bytes; cited evidence and claims are never dropped for size, so it can still be larger: on the caller-load corpus about 1,990 B against 1,510 B, down from 2,560 B; see `evaluation/caller-load/AB.md`). Before Level 2 is recommended for general use: a smaller capsule (on this corpus a Level 2 capsule is larger than a Level 0 one, see the A/B) and a second model are still to be done.
 
 ## Implementation slices
 
