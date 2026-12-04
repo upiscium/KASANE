@@ -101,6 +101,19 @@ def claim_drift(capsule: dict[str, Any]) -> tuple[int, int]:
     return total, flagged
 
 
+def field_bytes(capsule: dict[str, Any]) -> dict[str, int]:
+    """Compact-JSON bytes of each top-level capsule field (where the size goes)."""
+
+    return {
+        key: len(
+            json.dumps(
+                value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")
+        )
+        for key, value in capsule.items()
+    }
+
+
 def baseline_bytes(corpus: dict[str, Any], task: dict[str, Any]) -> int:
     """Bytes a naive keyword reader would be handed: whole bodies, up to 5."""
 
@@ -197,6 +210,7 @@ def evaluate(
                 "claims_dropped": d.claims_dropped,
                 "drift_flagged": d.claims_drift_flagged,
                 "model_claims": claims,
+                "capsule_field_bytes": field_bytes(capsule),
             }
         per_task.append(entry)
     with_facts = [t for t in per_task if t["critical_fact_retention"] is not None]

@@ -46,3 +46,17 @@ Subsets (fact retention / recall):
 ## Caveats
 
 18 tasks, one run per condition: one task is 0.05, so differences of 0.02-0.04 are one or two tasks. Two models, one corpus, synthetic data. Temperature 0 makes repeated runs nearly identical, so repeats do not estimate variance. The 27B model was not run at 1500 characters. Runs interrupted by a DNS failure on the model host were discarded and re-run (the runner now retries provider failures, aborts a condition on a persistent outage and warns in the table); the `level2_deadline` entries for the 27B model are slowness, not an outage, but the table's warning also flags them.
+
+## Capsule size follow-up (#92)
+
+Where the bytes go (`qwen3-4b-instruct-2507`, task on, 512 chars; mean over the tasks answered by Level 2; `capsule_field_bytes` in the A/B diagnostics): Level 2 showed about 3 evidence items per task against 1.9 for Level 0, so **evidence (1,060 B against 654 B) and `knowledge_refs`, not the claims, were the largest part of the difference**; claims and `context` add about 550 B, `unresolved` about 170 B.
+
+Change: the capsule is trimmed to the size of the lower level's capsule for the same request by dropping evidence that no claim cites (from the end); cited evidence and claims are never dropped for size. Same model and condition, before and after (one run each, [`ab-capsule-ceiling-qwen3-4b-instruct-2507.json`](ab-capsule-ceiling-qwen3-4b-instruct-2507.json)):
+
+| | Mean capsule bytes | Fact retention | Recall | Drift-flag rate |
+| --- | ---: | ---: | ---: | ---: |
+| Level 0 (baseline) | 1,506 | 0.823 | 0.958 | - |
+| Level 2 before | 2,556 | 0.865 | 0.979 | 0.065 |
+| Level 2 after | 1,994 | 0.865 | 0.979 | 0.094 |
+
+Retention and recall did not move; the drift-flag rate differs by one or two claims (single run, 18 tasks). The capsule is still about 30% larger than Level 0: claims, `context` and `unresolved` are the remaining difference. A prompt asking for shorter claims was tried and **rejected**: it lowered retention (0.844) and raised the drift-flag rate (0.19) while the capsule grew (more, shorter claims).

@@ -1039,7 +1039,13 @@ class Level1RetrievalService:
             ranked = [by_ref[c.knowledge_ref] for c in outcome.candidates]
             accountant = BudgetAccountant(request, self.level0._token_counters)
             capsule, measurement, selected = assemble_level2(
-                self.level0, request, ranked, outcome, path, accountant
+                self.level0,
+                request,
+                ranked,
+                outcome,
+                path,
+                accountant,
+                byte_ceiling=base.diagnostics.serialized_bytes or None,
             )
             if capsule is None or measurement is None:
                 return "level2_budget", None, outcome.diagnostics, outcome
