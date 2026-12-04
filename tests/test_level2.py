@@ -238,7 +238,7 @@ def test_a_budget_that_cannot_hold_level2_falls_back(
     repository: VaultRepository, tmp_path: Path
 ) -> None:
     long_context = "x" * 1500
-    script = [plan(), assess(), compose(context=long_context)]
+    script = [plan(), assess(), compose([claim("kept")], context=long_context)]
     service, _ = thorough(repository, tmp_path, script)
 
     result = service.retrieve(request(max_tokens=400, max_bytes=1500))
@@ -624,3 +624,58 @@ def test_drift_flagged_claims_are_counted_in_the_diagnostics(
     result = service.retrieve(request())
 
     assert result.diagnostics.claims_drift_flagged == 1  # "7" is not in the excerpt
+
+
+def test_a_composition_without_valid_claims_falls_back(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    service, _ = thorough(
+        repository, tmp_path, [plan(), assess(), compose([claim("uncited", ["e9"])])]
+    )
+
+    result = service.retrieve(request())
+
+    assert result.artifact["retrieval"]["level"] == 0
+    assert result.diagnostics.fallback_reason == "level2_no_valid_claims"
+    assert result.diagnostics.llm_call_count == 3
+
+
+def test_level2_does_not_turn_a_no_match_into_a_match(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    # Level 0 finds nothing for the query; the model rewrites it into something
+    # that hits unrelated records, but judges the evidence insufficient.
+    script = [plan("rotation"), assess(False), compose([claim("rotate every 90 days")])]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request("quantum zebra nebula"))
+
+    capsule = result.artifact
+    assert capsule["status"] == "failed" and capsule["knowledge_refs"] == []
+    assert capsule["retrieval"]["level"] == 0
+    assert result.diagnostics.fallback_reason == "level2_insufficient"
+
+
+def test_a_rewritten_query_may_rescue_a_no_match_when_the_evidence_is_sufficient(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [plan("rotation"), assess(True), compose([claim("rotate every 90 days")])]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request("quantum zebra nebula"))
+
+    assert result.artifact["retrieval"]["level"] == 2
+    assert result.diagnostics.fallback_reason is None
+
+
+def test_the_validation_rule_that_rejected_a_reply_is_reported_without_model_text(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    bad = json.dumps({"rewritten_query": "", "sub_queries": []})
+    service, _ = thorough(repository, tmp_path, [bad])
+
+    result = service.retrieve(request())
+
+    detail = result.diagnostics.fallback_detail
+    assert result.diagnostics.fallback_reason == "level2_invalid_output"
+    assert detail is not None and "rewritten_query" in detail

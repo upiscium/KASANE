@@ -148,6 +148,8 @@ class LibrarianDiagnostics:
     rounds: int = 0
     plan_used_task: bool = False
     fallback_reason: str | None = None
+    # Which validation rule rejected the reply (never the model's own text).
+    fallback_detail: str | None = None
 
 
 @dataclass(frozen=True)
@@ -166,9 +168,10 @@ class LibrarianResult:
 
 
 class _Fallback(Exception):
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, detail: str | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.detail = detail
 
 
 class Librarian:
@@ -228,9 +231,11 @@ class Librarian:
                 )
         except _Fallback as fallback:
             diagnostics.fallback_reason = fallback.reason
-        except LLMValidationError:
+            diagnostics.fallback_detail = fallback.detail
+        except LLMValidationError as error:
             # A reply that parsed as JSON but broke the fixed shape or bounds.
             diagnostics.fallback_reason = FALLBACK_INVALID
+            diagnostics.fallback_detail = str(error)[:200]
         return LibrarianResult(
             tuple(candidates), plan, assessment, diagnostics, composition
         )
@@ -402,7 +407,7 @@ class Librarian:
         except (RuntimeError, ConnectionError) as error:
             raise _Fallback(FALLBACK_PROVIDER) from error
         except ValueError as error:  # includes LLMValidationError
-            raise _Fallback(FALLBACK_INVALID) from error
+            raise _Fallback(FALLBACK_INVALID, str(error)[:200]) from error
         diagnostics.input_tokens += checked.input_tokens or 0
         diagnostics.output_tokens += checked.output_tokens or 0
         return checked.text

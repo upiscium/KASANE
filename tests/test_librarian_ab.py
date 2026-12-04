@@ -215,6 +215,7 @@ def test_diagnostic_metrics_summarise_behaviour_and_cost() -> None:
     assert metrics["model_claims"] == 6 and metrics["drift_flagged_claims"] == 1
     assert metrics["drift_flag_rate"] == round(1 / 6, 6)
     assert metrics["claims_dropped"] == 1
+    assert metrics["infrastructure_failures"] == 1  # the deadline fallback
 
 
 def test_subsets_separate_ambiguous_long_and_other_tasks() -> None:
@@ -235,3 +236,23 @@ def test_subsets_separate_ambiguous_long_and_other_tasks() -> None:
     assert subsets["long_body"]["critical_fact_retention"] == 0.25
     assert subsets["other"]["tasks"] == 2
     assert subsets["other"]["critical_fact_retention"] == 1.0
+
+
+def test_the_table_warns_when_the_provider_failed(tmp_path: Path) -> None:
+    class Down:
+        provider_id = "test:down"
+        model_id = "down-1"
+        capabilities = frozenset({CAPABILITY_CHAT})
+
+        def complete(
+            self, request: LLMRequest, *, timeout_seconds: float
+        ) -> LLMResponse:
+            raise ConnectionError("LLM provider unreachable")
+
+    report = run_ab(CORPUS, Down(), CONDITIONS[:1], repeats=1, model="down-1")
+    diag = report["conditions"][CONDITIONS[0].name]["diagnostic_metrics_by_run"][0]
+
+    assert diag["infrastructure_failures"] > 0 and diag["level2_rate"] == 0.0
+    table = render_markdown(report, {})
+    assert "Warning: provider or network failures occurred" in table
+    assert CONDITIONS[0].name in table.split("Warning")[1]

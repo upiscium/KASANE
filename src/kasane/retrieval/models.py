@@ -71,6 +71,7 @@ class RetrievalDiagnostics:
     librarian_plan_used_task: bool = False
     claims_dropped: int = 0
     claims_drift_flagged: int = 0
+    fallback_detail: str | None = None
 
 
 @dataclass(frozen=True)

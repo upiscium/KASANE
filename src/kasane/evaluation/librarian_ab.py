@@ -40,6 +40,11 @@ from kasane.vault.repository import VaultRepository
 
 SCHEMA_VERSION = "librarian-ab-v1"
 LONG_BODY_PREFIXES = ("t16", "t17", "t18")
+# Fallbacks caused by the provider or the network, not by what the model wrote:
+# any of these makes a condition's numbers unreliable as a comparison.
+INFRASTRUCTURE_FALLBACKS = frozenset(
+    {"level2_provider_failure", "level2_deadline", "level2_provider_unavailable"}
+)
 
 
 @dataclass(frozen=True)
@@ -108,7 +113,13 @@ def diagnostic_metrics(per_task: Sequence[dict[str, Any]]) -> dict[str, Any]:
     claims = sum(row["model_claims"] for row in rows)
     flagged = sum(row["drift_flagged"] for row in rows)
     count = len(rows) or 1
+    infrastructure = sum(
+        count
+        for reason, count in fallbacks.items()
+        if reason in INFRASTRUCTURE_FALLBACKS
+    )
     return {
+        "infrastructure_failures": infrastructure,
         "level2_rate": round(sum(1 for r in rows if r["level"] == 2) / count, 6),
         "fallbacks": dict(sorted(fallbacks.items())),
         "mean_llm_calls": round(sum(r["llm_calls"] for r in rows) / count, 3),
@@ -241,6 +252,23 @@ def render_markdown(
             f"{mean([d['mean_output_tokens'] for d in diag])} "
             f"| {fallbacks or '-'} |"
         )
+    unreliable = [
+        (
+            name,
+            sum(
+                d["infrastructure_failures"] for d in cond["diagnostic_metrics_by_run"]
+            ),
+        )
+        for name, cond in report["conditions"].items()
+    ]
+    unreliable = [(name, n) for name, n in unreliable if n]
+    if unreliable:
+        lines += [
+            "",
+            "**Warning: provider or network failures occurred; these conditions are "
+            "not comparable until re-run:** "
+            + ", ".join(f"{name} ({n} task runs)" for name, n in unreliable),
+        ]
     lines += ["", "## Where the axes should matter (fact retention / recall)", ""]
     lines += [
         "| Condition | Ambiguous queries (t01-t04) | Long bodies (t16-t18) | Others |",

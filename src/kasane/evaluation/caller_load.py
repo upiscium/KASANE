@@ -189,6 +189,7 @@ def evaluate(
                 "level": retrieval.get("level"),
                 "path": retrieval.get("path"),
                 "fallback_reason": d.fallback_reason,
+                "fallback_detail": d.fallback_detail,
                 "llm_calls": d.llm_call_count,
                 "llm_input_tokens": d.llm_input_tokens,
                 "llm_output_tokens": d.llm_output_tokens,

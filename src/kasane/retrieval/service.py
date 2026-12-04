@@ -899,6 +899,7 @@ class Level1RetrievalService:
                 llm_output_tokens=librarian.output_tokens,
                 librarian_rounds=librarian.rounds,
                 librarian_plan_used_task=librarian.plan_used_task,
+                fallback_detail=librarian.fallback_detail,
             ),
         )
 
@@ -932,6 +933,17 @@ class Level1RetrievalService:
                 return outcome.fallback_reason, None, outcome.diagnostics
             if outcome.composition is None:
                 return "level2_no_candidates", None, outcome.diagnostics
+            if not outcome.composition.claims:
+                return "level2_no_valid_claims", None, outcome.diagnostics
+            if (
+                base.artifact.get("status") == "failed"
+                and outcome.assessment is not None
+                and not outcome.assessment.sufficient
+            ):
+                # The lower level found nothing and the Librarian agrees the
+                # evidence is not enough: keep the truthful "no match" instead of
+                # returning records that a rewritten query happened to hit.
+                return "level2_insufficient", None, outcome.diagnostics
             ranked = [by_ref[c.knowledge_ref] for c in outcome.candidates]
             accountant = BudgetAccountant(request, self.level0._token_counters)
             capsule, measurement, selected = assemble_level2(
