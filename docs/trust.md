@@ -47,8 +47,8 @@ enter other agents' context by default (#41).
 - `schemas/knowledge-proposal.schema.json` — what an agent submits. `knowledge_type`
   is one of `procedure`, `design`, `guidance`, `pitfall`, `constraint`. Body is
   capped at 4,000 characters / 12,000 UTF-8 bytes and grows only if operation
-  shows the cap is too tight. Situation conditions are not accepted until #42;
-  agents state the situation in the body.
+  shows the cap is too tight. Optional situation conditions (`applies_when`, `counterconditions`) are
+  accepted and validated on write (#42, [`conditions.md`](conditions.md)).
 - `schemas/knowledge-signal.schema.json` — `corroboration`, `verification`
   (candidates only), or `outcome`.
 

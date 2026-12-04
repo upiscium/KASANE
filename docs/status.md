@@ -8,28 +8,28 @@ Evidence levels: **unit** = automated tests only; **real client** = also exercis
 
 | #3 requirement | Status | Evidence | Reference / follow-up |
 | --- | --- | --- | --- |
-| Offload the caller's context/reasoning cost; return the smallest sufficient representation, not raw chunks | Partial | unit | Capsule returns bounded excerpts only (`docs/level-0-retrieval.md`); whether caller load actually drops is unmeasured: #71 |
+| Offload the caller's context/reasoning cost; return the smallest sufficient representation, not raw chunks | Partial | unit; real endpoint (synthetic corpus) | Capsule returns bounded excerpts only (`docs/level-0-retrieval.md`). Measured on the caller-load corpus (19 records, 18 tasks, synthetic; `evaluation/caller-load/`): a Level 0 capsule is about 1.5 KB. Level 2 is about 2.0 KB (down from 2.6 KB with #92), still about 30% larger: #94. Measured in bytes, not tokens, on synthetic data only |
 | Level 0: namespace/metadata filtering, FTS, deterministic scoring/truncation, no LLM | Done | unit, real client | `src/kasane/retrieval/`, `evaluation/level0/`; conditions (#42), latency at 10k records measured (#58) |
-| Level 1: candidate set, then embedding/reranker, irrelevant candidates dropped before the caller | Done (fakes only) | unit | `semantic_candidates.py`, `rerank.py`, `evaluation/level1/`; only deterministic fake providers exist: #68 |
-| Level 2: query decomposition/rewrite, iterative retrieval, contradiction / insufficient-evidence detection, evidence-preserving compression, capsule synthesis | Partial: Plan/Retrieve/Assess, Compose, assembly and wiring implemented and run end to end against real models (qwen3-4b-instruct-2507 and qwen3.8-27b); the A/B settled the task-text and window defaults; run log open | unit; real endpoint (A/B on a synthetic corpus) | `librarian.py`, `level2.py`, `evaluation/caller-load/AB.md`, `docs/level-2-librarian.md`; run log #88. A Level 2 capsule is currently larger than a Level 0 one | `docs/architecture.md` levels table, schema allows level 2; design #67, implementation #72 |
-| `auto` escalates from a low level only when needed | Partial | unit | Level 0 to Level 1 to Level 2 implemented in `Level1RetrievalService`; `auto` reaches Level 2 only with Level 1 providers, which the CLI does not configure yet (#82) |
-| Librarian boundary: may suggest, never promote/rewrite canonical/alter ACL/invent provenance | Not started | doc only | Boundary stated in #3; to be fixed in the design record: #67 |
+| Level 1: candidate set, then embedding/reranker, irrelevant candidates dropped before the caller | Done; real providers in (#82) | unit; real endpoint (smoke only) | `semantic_candidates.py`, `rerank.py`, `openai_embeddings.py`, `evaluation/level1/`, `docs/embedding-provider.md`. Smoke-run against the TSUMGI gateway (embeddings and cosine rerank, three tasks reached Level 1). **Not verified:** whether Level 1 improves recall or retention over Level 0 with a real provider (the committed Level 1 evaluation uses the deterministic fakes) |
+| Level 2: query decomposition/rewrite, iterative retrieval, contradiction / insufficient-evidence detection, evidence-preserving compression, capsule synthesis | Done (opt-in); not recommended for general use yet | unit; real endpoint (A/B on a synthetic corpus, two models) | `librarian.py`, `level2.py`, `librarian_log.py`, `docs/level-2-librarian.md`, `evaluation/caller-load/AB.md`. Plan/Retrieve/Assess/Compose, structural citation rule, drift flags, fallbacks to the lower level, hash-chained run log (#88). On the corpus fact retention is 0.865 against 0.823 for Level 0 (one model, 18 tasks). Open: capsule size #94, a second model on the full condition set, real private-corpus use |
+| `auto` escalates from a low level only when needed | Done (not exercised end to end with real providers) | unit | Level 0 to Level 1 to Level 2 in `Level1RetrievalService`; the MCP server enables Level 1 from `KASANE_EMBEDDING_*` and Level 2 from `KASANE_LLM_*` (#82, #73). `auto` reaching Level 2 through real Level 1 and LLM endpoints together has not been run |
+| Librarian boundary: may suggest, never promote/rewrite canonical/alter ACL/invent provenance | Done by construction | unit | `docs/level-2-librarian.md` "Boundaries": Level 2 only writes capsule text, never touches the Vault; every claim must cite evidence (structural rule) and is drift-flagged; each run is recorded. The Librarian is constructed with an LLM provider and a retrieval callable only, never a repository; no test asserts that absence of a write path |
 
 ## Providers
 
 | #3 requirement | Status | Evidence | Reference / follow-up |
 | --- | --- | --- | --- |
 | Optional Librarian; Vault Core and Level 0 work without an LLM | Done | unit | No LLM dependency in core |
-| Separate `EmbeddingProvider`, `RerankProvider`, `LLMProvider` | Partial | unit | The first two exist as protocols with fakes; `LLMProvider` missing: #67 |
-| OpenAI-compatible endpoints as main target, with capability declaration (embeddings, chat_completions, responses, rerank); local and hosted swappable | Not started | none | #68 |
+| Separate `EmbeddingProvider`, `RerankProvider`, `LLMProvider` | Done | unit | Three protocols (`embeddings.py`, `rerank.py`, `llm.py`) with deterministic fakes and OpenAI-compatible adapters |
+| OpenAI-compatible endpoints as main target, with capability declaration (embeddings, chat_completions, responses, rerank); local and hosted swappable | Partial | unit; real endpoint (TSUMGI: chat, embeddings) | `openai_llm.py`, `openai_embeddings.py`, `http_json.py`, `docs/llm-provider.md`, `docs/embedding-provider.md`: chat completions, embeddings (plain and TSUMGI dialect), embedding-based rerank and a declared native `/rerank`; capabilities are checked before Level 1 uses a provider. **Not implemented:** the `responses` API (reserved name only). **Not verified:** a real API key, a native rerank endpoint, a local Ollama-style endpoint |
 
 ## Context Capsule
 
 | #3 requirement | Status | Evidence | Reference |
 | --- | --- | --- | --- |
-| `context`, `critical_facts`, `constraints`, `pitfalls`, `unresolved`, `knowledge_refs`, evidence, retrieval level and budget | Done at the contract level | unit | `schemas/context-capsule.schema.json` has `budget` and `retrieval` (mode, level, path, terminal reason); `critical_facts` stays empty until a deterministic rule or Level 2 fills it |
+| `context`, `critical_facts`, `constraints`, `pitfalls`, `unresolved`, `knowledge_refs`, evidence, retrieval level and budget | Done | unit | `schemas/context-capsule.schema.json` has `budget` and `retrieval` (mode, level, path, terminal reason); Level 2 fills `context` and the claim fields (`critical_facts`, `constraints`, `pitfalls`, each claim citing evidence); Level 0 and 1 leave `critical_facts` empty except for rendered counter-conditions |
 | No unbounded raw top-k chunks | Done | unit | Evidence is capped by `max_evidence_items` and excerpt length |
-| Compression keeps negations, numbers, scope, exceptions; claims trace to evidence | Partial | unit | Counter-conditions are rendered as claims linked to knowledge refs (#42); general compression is Level 2: #72 |
+| Compression keeps negations, numbers, scope, exceptions; claims trace to evidence | Partial | unit; real endpoint (synthetic corpus) | Counter-conditions are rendered as claims linked to knowledge refs (#42). Level 2 claims must cite evidence and carry a drift flag listing the numbers, negations or scope words that occur in the claim but in none of its cited excerpts (`drift.py`; a flag, not a verdict). Critical-fact retention is measured (0.865, one model, 18 synthetic tasks); not measured on real knowledge |
 
 ## Knowledge representation and storage
 
@@ -52,11 +52,11 @@ Evidence levels: **unit** = automated tests only; **real client** = also exercis
 
 | #3 requirement | Status | Evidence | Reference / follow-up |
 | --- | --- | --- | --- |
-| HTTP/MCP agent integration | Partial | unit; real client for stdio retrieval with `context` (#57) | stdio MCP (#38, #44); Streamable HTTP with annotations (#64); gateway integration (#65). Not verified: Claude Code as client, write tools with a real agent |
-| Evaluation: caller context tokens, caller-side triage effort, recall, critical-fact retention, unsupported-claim rate, compression loss, latency, Librarian cost | Partial | unit | Recall/precision/MRR/no-match/size and conditional latency exist (`evaluation/`); the rest are not measured: #71 |
+| HTTP/MCP agent integration | Partial | unit; real client for stdio retrieval with `context` (#57) | stdio MCP (#38, #44); Streamable HTTP with annotations and `/health` (#64); RITSU gateway stack and compose file (#65, `docs/ritsu.md`, `deploy/ritsu/`). **Not verified:** Claude Code as client, write tools with a real agent, the image build and the stack registered in a running RITSU (no container runtime was available); the gateway-set client identity header is waiting on RITSU #50 |
+| Evaluation: caller context tokens, caller-side triage effort, recall, critical-fact retention, unsupported-claim rate, compression loss, latency, Librarian cost | Partial | unit; real endpoint (synthetic corpus) | Recall/precision/MRR/no-match/size and conditional latency (`evaluation/`); caller-load metrics (#71): critical-fact retention, recall, drift-flag rate (a proxy for unsupported claims), capsule bytes; A/B (#85): time, LLM calls and tokens per run. **Not measured:** caller-side triage effort and caller context in real tokens, any of it on real (non-synthetic) knowledge |
 | Planned phases 1-5 (Vault, request, capsule contracts, Level 0, Level 1) | Done | unit | |
-| Phase 6 token-budgeted compression, phase 7 Level 2 | Not started | none | #72 |
-| Phase 8 OpenAI-compatible adapters | Not started | none | #68 |
+| Phase 6 token-budgeted compression, phase 7 Level 2 | Done (Level 2 opt-in) | unit; real endpoint | Budget degradation in capsule assembly (`level2.py`); Level 2 as above |
+| Phase 8 OpenAI-compatible adapters | Done except `responses` | unit; real endpoint (smoke) | See Providers |
 | Phase 10 ACL / multi-vault / hardening | Partial | none | #69; multi-vault not planned |
 
 ## Non-goals (checked)
@@ -65,6 +65,27 @@ Git commit/PR as a Knowledge write path, Vector DB as canonical storage, mandato
 
 ## Open items in other areas
 
-- #40 (trust model) and #3 stay open as parents; this page does not close either.
-- Not verified anywhere: write tools with a real agent, `context` values given as arrays through a real agent, Claude Code as an MCP client.
+- #40 (trust model) and #3 stay open as parents; this page does not close either (the owner decides).
+- Not verified anywhere: write tools with a real agent, `context` values given as arrays through a real agent, Claude Code as an MCP client, Level 1 quality against Level 0 with a real provider, the RITSU image build and registration.
 - Retrieval over 10,000 records takes about 0.45 s irrespective of conditions (`evaluation/conditional-latency/`); a separate scalability concern.
+
+## Audit of #40 (trust model)
+
+Each item of the Issue's decisions and work breakdown against the implementation (audited 2026-12-05; evidence level: unit, plus real-client retrieval for #57):
+
+| #40 item | Status | Where |
+| --- | --- | --- |
+| Tiers T0-T3 mapped onto Vault statuses; only T3 (`canonical`) needs a human | Done | `docs/trust.md`, `kasane.trust.policy` (a pure function that never sets `canonical`) |
+| Independence counted per `(actor, session)`; author never counts for their own content; `model` recorded, cross-model independence configurable | Done | `TrustPolicyConfig` (`require_distinct_models`) |
+| Corroboration instead of semantic dedup in core; `kasane_propose` returns similar knowledge | Done | `kasane_propose` lists related knowledge (score >= 0.25) and near duplicates (>= 0.5) |
+| Demotion and archive rules | Done, **differs from the Issue text** | Issue: below canonical two unresolved failures archive. Implemented: a verified record is demoted to candidate after two failures and archived after a second failed trial (`docs/trust.md`); canonical behaves as specified (1 failure: revalidation requested, 2: deprecated) |
+| Human actions: Approve, Reject, audit and emergency stop; no Refine | Done | `kasane-admin approve / reject / events / freeze / unfreeze / block / quarantine / queue / reconcile`; no refine action exists |
+| Review queue shows every T2 candidate and nothing else | Done (CLI) | `kasane-admin queue` |
+| Web review UI | Not started (the Issue calls it a follow-up "once real candidates exist") | no Issue yet |
+| #39 agent intake and signals | Done | `kasane_propose`, `kasane_corroborate`, `kasane_verify`, `kasane_report_outcome` |
+| #41 trust-labelled retrieval, `min_trust` | Done | `docs/trust.md` "Retrieval" |
+| #42 conditional retrieval | Done | `docs/conditions.md`, `kasane-admin conditions-audit` |
+| Default Vault data path under `KASANE_*` | Done | `KASANE_DATA_ROOT` (`src/kasane/vault/config.py`) |
+| Known weaknesses stated (declared identity, repetition is not correctness, shared model, prompt-injection persistence) | Done in docs; **not mitigated beyond what the Issue lists** | `docs/trust.md`; behind a gateway the actor can come from a gateway-set header (`--trusted-identity-header`), not verified against a real RITSU |
+
+Result: every item of #40 is implemented except the Web review UI, which the Issue defers; one rule (demotion below canonical) intentionally differs from the Issue's wording and is documented. Closing #40 is the owner's decision.
