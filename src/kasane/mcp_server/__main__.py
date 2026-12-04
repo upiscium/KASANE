@@ -17,6 +17,7 @@ from kasane.mcp_server import WriteAccess, build_server
 from kasane.retrieval.librarian import LibrarianConfig
 from kasane.retrieval.librarian_log import LibrarianLog, default_log_path
 from kasane.retrieval.llm import LLMValidationError
+from kasane.retrieval.openai_embeddings import level1_providers_from_env
 from kasane.retrieval.openai_llm import llm_provider_from_env
 from kasane.retrieval.request import parse_retrieval_request
 from kasane.retrieval.service import Level0RetrievalService, Level1RetrievalService
@@ -184,13 +185,30 @@ def _retrieval_backend(
     text can be sent; judging whether that endpoint is acceptable is theirs.
     """
 
+    env = os.environ if environ is None else environ
     try:
-        provider = llm_provider_from_env(os.environ if environ is None else environ)
+        provider = llm_provider_from_env(env)
     except LLMValidationError as exc:
         parser.exit(2, f"kasane-mcp: invalid LLM configuration: {exc}\n")
+    try:
+        level1 = level1_providers_from_env(env)
+    except (ValueError, OSError, RuntimeError) as exc:
+        parser.exit(2, f"kasane-mcp: invalid embedding configuration: {exc}\n")
+    if level1 is not None:
+        print(
+            f"kasane-mcp: Level 1 enabled with embeddings {level1[0].provider_id}, "
+            f"model {level1[0].model_id}, reranker {level1[1].provider_id}; modes "
+            "auto/thorough may send knowledge text, including private knowledge, to "
+            "these endpoints (docs/embedding-provider.md)",
+            file=sys.stderr,
+        )
+    embedding, reranker = level1 if level1 is not None else (None, None)
     if provider is None:
-        return level0
-    env = os.environ if environ is None else environ
+        if level1 is None:
+            return level0
+        return Level1RetrievalService(
+            level0, embedding_provider=embedding, rerank_provider=reranker
+        )
     config = _librarian_config(parser, env)
     print(
         f"kasane-mcp: Level 2 enabled with provider {provider.provider_id}, model "
@@ -209,6 +227,8 @@ def _retrieval_backend(
     )
     return Level1RetrievalService(
         level0,
+        embedding_provider=embedding,
+        rerank_provider=reranker,
         llm_provider=provider,
         librarian_config=config,
         librarian_log=LibrarianLog(log_path),

@@ -308,3 +308,7 @@ Checked on 2026-12-01 against a Vault seeded by `kasane-mcp seed-fixture` (it co
 Friction found: OpenCode caches the MCP server list per project, so after changing `opencode.json` run `opencode mcp list` again (it showed the previous command until restarted); `uv run` as the server command failed to spawn from OpenCode, so use the installed `kasane-mcp` executable path instead.
 
 Not verified: Claude Code as the client, `context` values given as arrays through a real agent, and write tools with a real agent.
+
+## Level 1 providers
+
+Set `KASANE_EMBEDDING_BASE_URL` and `KASANE_EMBEDDING_MODEL` (and `KASANE_EMBEDDING_DIMENSION` for a plain OpenAI endpoint, or `KASANE_EMBEDDING_DIALECT=tsumgi`) and `auto` / `thorough` can reach Level 1; see [`embedding-provider.md`](embedding-provider.md). Level 1 sends knowledge text, including private knowledge, to those endpoints. Off unless configured.

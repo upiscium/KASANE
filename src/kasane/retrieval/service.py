@@ -48,6 +48,11 @@ from .models import (
     RetrievalRequest,
     RetrievalResult,
 )
+from .openai_embeddings import (
+    CAPABILITY_EMBEDDINGS,
+    CAPABILITY_RERANK,
+    require_capability,
+)
 from .request import parse_retrieval_request
 from .rerank import (
     MAX_PROVIDER_DOCUMENT_BYTES,
@@ -652,6 +657,12 @@ class Level1RetrievalService:
             if isinstance(level0, VaultRepository)
             else level0
         )
+        # Declared capabilities are checked before Level 1 can use a provider.
+        if embedding_provider is not None:
+            require_capability(embedding_provider, CAPABILITY_EMBEDDINGS)
+        for rerank_candidate in (rerank_provider, reranker):
+            if rerank_candidate is not None:
+                require_capability(rerank_candidate, CAPABILITY_RERANK)
         if semantic_service is None and embedding_provider is not None:
             canonical_path = self.level0.repository.database_path
             path = semantic_index_path or canonical_path.with_suffix(

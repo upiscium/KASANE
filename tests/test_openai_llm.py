@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from kasane.retrieval.http_json import MAX_RESPONSE_BYTES
 from kasane.retrieval.llm import (
     LLMMessage,
     LLMRequest,
@@ -19,7 +20,6 @@ from kasane.retrieval.llm import (
     validate_llm_response,
 )
 from kasane.retrieval.openai_llm import (
-    MAX_RESPONSE_BYTES,
     OpenAICompatibleLLM,
     llm_provider_from_env,
 )
