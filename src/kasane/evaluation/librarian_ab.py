@@ -21,6 +21,7 @@ import json
 import math
 import statistics
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,14 +64,31 @@ CONDITIONS = (
 
 ProviderFactory = Callable[[], LLMProvider]
 
+RETRY_ATTEMPTS = 4
+RETRY_DELAY_SECONDS = 15.0
+ABORT_AFTER_CONSECUTIVE_FAILURES = 3
+
+
+class ProviderUnavailable(RuntimeError):
+    """The provider kept failing: the rest of the condition would be noise."""
+
 
 def run_condition(
     corpus: dict[str, Any],
     condition: Condition,
     provider: LLMProvider,
     workspace: Path,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    retry_delay: float = RETRY_DELAY_SECONDS,
 ) -> dict[str, Any]:
-    """One pass over the corpus under ``condition``."""
+    """One pass over the corpus under ``condition``.
+
+    A task whose Level 2 failed because the provider did (``level2_provider_failure``)
+    is retried a few times after a pause: a network blip must not decide a
+    comparison.  Failures that persist abort the condition
+    (:class:`ProviderUnavailable`) instead of recording noise.
+    """
 
     workspace.mkdir(parents=True, exist_ok=True)
     repository = VaultRepository(workspace / "vault.db")
@@ -85,10 +103,31 @@ def run_condition(
         level2_policy="always",
     )
 
+    retries = 0
+    consecutive = 0
+
     def retrieve(request: dict[str, Any]) -> Any:
-        return service.retrieve({**request, "mode": "thorough"})
+        nonlocal retries, consecutive
+        result = service.retrieve({**request, "mode": "thorough"})
+        for _ in range(RETRY_ATTEMPTS - 1):
+            if result.diagnostics.fallback_reason != "level2_provider_failure":
+                break
+            retries += 1
+            sleep(retry_delay)
+            result = service.retrieve({**request, "mode": "thorough"})
+        if result.diagnostics.fallback_reason == "level2_provider_failure":
+            consecutive += 1
+            if consecutive >= ABORT_AFTER_CONSECUTIVE_FAILURES:
+                raise ProviderUnavailable(
+                    f"{consecutive} tasks in a row failed after {RETRY_ATTEMPTS} "
+                    f"attempts each ({result.diagnostics.fallback_detail})"
+                )
+        else:
+            consecutive = 0
+        return result
 
     report = evaluate(corpus, retrieve, diagnostics=True)
+    report["infrastructure_retries"] = retries
     report["condition"] = {
         "name": condition.name,
         "plan_uses_task": condition.plan_uses_task,
@@ -178,11 +217,14 @@ def run_ab(
     *,
     model: str = "",
     endpoint: str = "",
+    previous: dict[str, Any] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    retry_delay: float = RETRY_DELAY_SECONDS,
 ) -> dict[str, Any]:
     if repeats < 1:
         raise ValueError("repeats must be at least 1")
     corpus = load_corpus(corpus_path)
-    report: dict[str, Any] = {
+    report: dict[str, Any] = previous or {
         "schema_version": SCHEMA_VERSION,
         "dataset_version": corpus["dataset_version"],
         "model": model,
@@ -191,17 +233,37 @@ def run_ab(
         "caveat": "model output and timings vary between runs; these are measurements, not snapshots",
         "conditions": {},
     }
+    report.pop("aborted", None)
     for condition in conditions:
+        done = report["conditions"].get(condition.name)
+        if done and not any(
+            d["infrastructure_failures"] for d in done["diagnostic_metrics_by_run"]
+        ):
+            continue  # already measured cleanly (resume)
         runs: list[dict[str, Any]] = []
-        for _ in range(repeats):
-            with tempfile.TemporaryDirectory(prefix="kasane-ab-") as temp:
-                runs.append(run_condition(corpus, condition, provider, Path(temp)))
+        try:
+            for _ in range(repeats):
+                with tempfile.TemporaryDirectory(prefix="kasane-ab-") as temp:
+                    runs.append(
+                        run_condition(
+                            corpus,
+                            condition,
+                            provider,
+                            Path(temp),
+                            sleep=sleep,
+                            retry_delay=retry_delay,
+                        )
+                    )
+        except ProviderUnavailable as error:
+            report["aborted"] = {"condition": condition.name, "reason": str(error)}
+            break
         report["conditions"][condition.name] = {
             "condition": runs[0]["condition"],
             "metrics_by_run": [r["metrics"] for r in runs],
             "diagnostic_metrics_by_run": [r["diagnostic_metrics"] for r in runs],
             "subsets_by_run": [r["subsets"] for r in runs],
             "per_task_first_run": runs[0]["per_task"],
+            "infrastructure_retries": sum(r["infrastructure_retries"] for r in runs),
         }
     return report
 
@@ -252,6 +314,15 @@ def render_markdown(
             f"{mean([d['mean_output_tokens'] for d in diag])} "
             f"| {fallbacks or '-'} |"
         )
+    if "aborted" in report:
+        lines += [
+            "",
+            (
+                f"**Aborted at `{report['aborted']['condition']}`: "
+                f"{report['aborted']['reason']}.** "
+                "Re-run with `--resume` to measure the remaining conditions."
+            ),
+        ]
     unreliable = [
         (
             name,
@@ -306,12 +377,20 @@ def main() -> None:
     )
     parser.add_argument("--corpus", type=Path, default=default_root() / "corpus.json")
     parser.add_argument("--output", type=Path, required=True, help="JSON report")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="load --output if it exists and measure only the missing conditions",
+    )
     parser.add_argument("--markdown", type=Path, help="comparison table")
     args = parser.parse_args()
     provider = OpenAICompatibleLLM(args.base_url, args.model, json_mode=args.json_mode)
     chosen = [
         c for c in CONDITIONS if args.conditions is None or c.name in args.conditions
     ]
+    previous = None
+    if args.resume and args.output.exists():
+        previous = json.loads(args.output.read_text(encoding="utf-8"))
     report = run_ab(
         args.corpus,
         provider,
@@ -319,6 +398,7 @@ def main() -> None:
         args.repeats,
         model=args.model,
         endpoint=args.base_url,
+        previous=previous,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
@@ -329,6 +409,8 @@ def main() -> None:
             render_markdown(report, _load_baselines(default_root())), encoding="utf-8"
         )
     print(render_markdown(report, _load_baselines(default_root())), end="")
+    if "aborted" in report:
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

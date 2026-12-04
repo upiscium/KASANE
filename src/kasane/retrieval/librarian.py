@@ -403,9 +403,11 @@ class Librarian:
             response = self._provider.complete(request, timeout_seconds=timeout)
             checked: LLMResponse = validate_llm_response(response, request)
         except TimeoutError as error:
-            raise _Fallback(FALLBACK_DEADLINE) from error
+            raise _Fallback(FALLBACK_DEADLINE, "TimeoutError") from error
         except (RuntimeError, ConnectionError) as error:
-            raise _Fallback(FALLBACK_PROVIDER) from error
+            # The adapters never put response bodies or keys in these messages.
+            detail = f"{type(error).__name__}: {str(error)[:160]}"
+            raise _Fallback(FALLBACK_PROVIDER, detail) from error
         except ValueError as error:  # includes LLMValidationError
             raise _Fallback(FALLBACK_INVALID, str(error)[:200]) from error
         diagnostics.input_tokens += checked.input_tokens or 0

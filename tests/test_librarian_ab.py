@@ -238,21 +238,132 @@ def test_subsets_separate_ambiguous_long_and_other_tasks() -> None:
     assert subsets["other"]["critical_fact_retention"] == 1.0
 
 
-def test_the_table_warns_when_the_provider_failed(tmp_path: Path) -> None:
-    class Down:
-        provider_id = "test:down"
-        model_id = "down-1"
-        capabilities = frozenset({CAPABILITY_CHAT})
+class Flaky:
+    """Fails the first ``failures`` calls with a connection error, then works."""
 
+    provider_id = "test:flaky"
+    model_id = "flaky-1"
+    capabilities = frozenset({CAPABILITY_CHAT})
+
+    def __init__(self, failures: int) -> None:
+        self.failures = failures
+        self.inner = StandIn()
+
+    def complete(self, request: LLMRequest, *, timeout_seconds: float) -> LLMResponse:
+        if self.failures > 0:
+            self.failures -= 1
+            raise ConnectionError("LLM provider unreachable")
+        return self.inner.complete(request, timeout_seconds=timeout_seconds)
+
+
+def test_a_short_outage_is_retried_and_does_not_decide_the_comparison(
+    tmp_path: Path,
+) -> None:
+    corpus = load_corpus(CORPUS)
+    pauses: list[float] = []
+
+    report = run_condition(
+        corpus,
+        CONDITIONS[0],
+        Flaky(failures=2),
+        tmp_path,
+        sleep=pauses.append,
+        retry_delay=7.0,
+    )
+
+    assert report["infrastructure_retries"] == 2 and pauses == [7.0, 7.0]
+    assert report["diagnostic_metrics"]["infrastructure_failures"] == 0
+    assert report["diagnostic_metrics"]["level2_rate"] > 0.5
+
+
+def test_a_persistent_outage_aborts_the_condition_instead_of_recording_noise(
+    tmp_path: Path,
+) -> None:
+    from kasane.evaluation.librarian_ab import ProviderUnavailable
+
+    corpus = load_corpus(CORPUS)
+
+    with pytest.raises(ProviderUnavailable, match="ConnectionError"):
+        run_condition(
+            corpus,
+            CONDITIONS[0],
+            Flaky(failures=10**6),
+            tmp_path,
+            sleep=lambda _: None,
+        )
+
+
+def test_run_ab_keeps_finished_conditions_and_resumes_the_rest() -> None:
+    first = run_ab(CORPUS, Flaky(failures=0), CONDITIONS[:1], repeats=1, model="m")
+    assert "aborted" not in first
+
+    aborted = run_ab(
+        CORPUS,
+        Flaky(failures=10**6),
+        CONDITIONS[:2],
+        repeats=1,
+        model="m",
+        previous=first,
+        sleep=lambda _: None,
+    )
+
+    assert list(aborted["conditions"]) == [CONDITIONS[0].name]  # kept, not re-run
+    assert aborted["aborted"]["condition"] == CONDITIONS[1].name
+    assert "Aborted at" in render_markdown(aborted, {})
+
+    resumed = run_ab(
+        CORPUS, StandIn(), CONDITIONS[:2], repeats=1, model="m", previous=aborted
+    )
+
+    assert "aborted" not in resumed
+    assert list(resumed["conditions"]) == [CONDITIONS[0].name, CONDITIONS[1].name]
+
+
+def test_the_table_warns_when_some_tasks_hit_provider_failures() -> None:
+    class FailsOnBackup(StandIn):
         def complete(
             self, request: LLMRequest, *, timeout_seconds: float
         ) -> LLMResponse:
-            raise ConnectionError("LLM provider unreachable")
+            if "backup schedule restore" in request.messages[1].content.lower():
+                raise ConnectionError("LLM provider unreachable")
+            return super().complete(request, timeout_seconds=timeout_seconds)
 
-    report = run_ab(CORPUS, Down(), CONDITIONS[:1], repeats=1, model="down-1")
+    report = run_ab(
+        CORPUS,
+        FailsOnBackup(),
+        CONDITIONS[:1],
+        repeats=1,
+        model="m",
+        sleep=lambda _: None,
+    )
     diag = report["conditions"][CONDITIONS[0].name]["diagnostic_metrics_by_run"][0]
 
-    assert diag["infrastructure_failures"] > 0 and diag["level2_rate"] == 0.0
+    assert diag["infrastructure_failures"] >= 1  # one task, not a run of three
     table = render_markdown(report, {})
     assert "Warning: provider or network failures occurred" in table
     assert CONDITIONS[0].name in table.split("Warning")[1]
+
+
+def test_provider_failures_record_what_failed(tmp_path: Path) -> None:
+    from kasane.evaluation.level0 import _store_records
+    from kasane.retrieval import Level1RetrievalService
+    from kasane.retrieval.librarian import LibrarianConfig
+    from kasane.vault.repository import VaultRepository
+
+    corpus = load_corpus(CORPUS)
+    repo = VaultRepository(tmp_path / "v.db")
+    _store_records(repo, corpus["records"])
+    service = Level1RetrievalService(
+        repo,
+        llm_provider=Flaky(failures=10**6),
+        librarian_config=LibrarianConfig(),
+        level2_policy="always",
+    )
+
+    result = service.retrieve({**corpus["tasks"][4]["request"], "mode": "thorough"})
+
+    assert result.diagnostics.fallback_reason == "level2_provider_failure"
+    assert (
+        result.diagnostics.fallback_detail
+        == "ConnectionError: LLM provider unreachable"
+    )
