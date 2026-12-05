@@ -118,6 +118,7 @@ Level 2 trims the evidence that no claim cites, aiming at the lower level's caps
 
 - the 4B model wrote claims that were wrong about *direction* (the steps of the opposite transition) and, in one run, a false absence claim, and its output differed between two runs at temperature 0; the drift flags did not catch these and fired on faithful claims whose sentence lay beyond the 512-character excerpt window;
 - both models missed facts that sit beyond the first 512 characters of a section (the model then either omits them or writes "the evidence does not specify"), so the window, and how the excerpt is chosen, is the main limit;
+- a third model (`qwen3.8-flash-next-coder`) gave no usable answer at all (empty or cut-off responses, deadlines), so not every model on the gateway can serve as the Librarian;
 - the 27B was faithful in what could be verified but slow (22.7 s on average, one request over the 30 s limit) and the capsule is still larger than Level 0's (#94).
 
 Open before a general recommendation: a record-aware excerpt (not the first characters), a check for absence claims, the capsule size (#94), and a trial on a Vault of the owner's choice read by someone other than the author of the harness.

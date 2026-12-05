@@ -1,0 +1,503 @@
+{
+  "corpus": {
+    "dropped_short": 58,
+    "sections": 507,
+    "truncated_at_cap": 8
+  },
+  "dataset_version": "tsumgi-docs-1",
+  "level0": {
+    "per_question": [
+      {
+        "capsule_bytes": 2825,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 37.1,
+        "expected_file_hit": true,
+        "fact_retention": 0.5,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q01-dev-mode-drain",
+        "refs": [
+          "vault://project/tsumgi/hardware-e2e/what-the-harness-does",
+          "vault://project/tsumgi/borrowable-worker/development-mode-contract",
+          "vault://project/tsumgi/nix/borrowable-development-gpu"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2790,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 19.4,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q02-drain-timeout",
+        "refs": [
+          "vault://project/tsumgi/borrowable-worker/tsumgi-development",
+          "vault://project/tsumgi/runtime-strata/provider-settings",
+          "vault://project/tsumgi/hardware-e2e/what-the-harness-does"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2820,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 19.6,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q03-embedding-fields",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-embedding-gateway",
+          "vault://project/tsumgi/executor-contract/2-generic-request",
+          "vault://project/tsumgi/runtime-llama-cpp/dedicated-embedding-mode"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2945,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 21.1,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q04-space-mismatch",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-embedding-gateway",
+          "vault://project/tsumgi/admin-console/first-run-setup-no-hash-in-the-config",
+          "vault://project/tsumgi/dual-resident-embedding-decision/outstanding-acceptance-gates"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2904,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 20.9,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q05-decision-authority",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-decision-gateway",
+          "vault://project/tsumgi/opencode-chat-acceptance/what-pass-means",
+          "vault://project/tsumgi/decision-d1-3b-gpu-deployment/limitations-and-failure-handling"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2769,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 20.5,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q06-stale-lease",
+        "refs": [
+          "vault://project/tsumgi/control-plane/lease-fencing",
+          "vault://project/tsumgi/protocol-v1/fenced-terminal-operations",
+          "vault://project/tsumgi/worker-contract/why-both-vram-values-exist"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2793,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 23.8,
+        "expected_file_hit": true,
+        "fact_retention": 0.3333333333333333,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q07-heartbeat-ttl",
+        "refs": [
+          "vault://project/tsumgi/control-plane/heartbeat-and-ttl",
+          "vault://project/tsumgi/worker-liveness/cadence",
+          "vault://project/tsumgi/worker-offline-recovery/recovery-eligibility"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2748,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 21.4,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q08-ollama-attach",
+        "refs": [
+          "vault://project/tsumgi/runtime-ollama/local-endpoint-ownership",
+          "vault://project/tsumgi/runtime-llama-cpp/server",
+          "vault://project/tsumgi/runtime-ollama/failure-behavior"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2589,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 21.3,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q09-single-gpu",
+        "refs": [
+          "vault://project/tsumgi/runtime-ollama/single-gpu",
+          "vault://project/tsumgi/runtime-ollama/multi-gpu",
+          "vault://project/tsumgi/runtime-compatibility/ollama"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2752,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 21.2,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q10-enrollment",
+        "refs": [
+          "vault://project/tsumgi/host-migration/steps",
+          "vault://project/tsumgi/host-contract/8-enrollment-sequence",
+          "vault://project/tsumgi/control-plane/gpu-ownership"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2768,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 19.2,
+        "expected_file_hit": false,
+        "fact_retention": null,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q11-no-match",
+        "refs": [
+          "vault://project/tsumgi/installation/supported-installation-paths",
+          "vault://project/tsumgi/architecture/8-non-goals",
+          "vault://project/tsumgi/host-contract/7-secret-and-configuration-requirements"
+        ],
+        "status": "degraded"
+      }
+    ],
+    "summary": {
+      "drift_flag_rate": null,
+      "expected_file_hit_rate": 0.909091,
+      "fact_retention": 0.483333,
+      "fallbacks": {},
+      "level2_answers": 0,
+      "mean_capsule_bytes": 2791.181818,
+      "mean_elapsed_ms": 22.318182,
+      "model_claims": 0
+    }
+  },
+  "level2": {
+    "per_question": [
+      {
+        "capsule_bytes": 2829,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 7019.8,
+        "expected_file_hit": true,
+        "fact_retention": 0.5,
+        "fallback_detail": "response was truncated by the output limit",
+        "fallback_reason": "level2_invalid_output",
+        "level": 0,
+        "llm_calls": 1,
+        "question_id": "q01-dev-mode-drain",
+        "refs": [
+          "vault://project/tsumgi/hardware-e2e/what-the-harness-does",
+          "vault://project/tsumgi/borrowable-worker/development-mode-contract",
+          "vault://project/tsumgi/nix/borrowable-development-gpu"
+        ],
+        "status": "degraded",
+        "wall_ms": 7020.1
+      },
+      {
+        "capsule_bytes": 2794,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 8095.1,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": "response text is empty",
+        "fallback_reason": "level2_invalid_output",
+        "level": 0,
+        "llm_calls": 1,
+        "question_id": "q02-drain-timeout",
+        "refs": [
+          "vault://project/tsumgi/borrowable-worker/tsumgi-development",
+          "vault://project/tsumgi/runtime-strata/provider-settings",
+          "vault://project/tsumgi/hardware-e2e/what-the-harness-does"
+        ],
+        "status": "degraded",
+        "wall_ms": 8095.3
+      },
+      {
+        "capsule_bytes": 2824,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 30086.5,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": "TimeoutError",
+        "fallback_reason": "level2_deadline",
+        "level": 0,
+        "llm_calls": 3,
+        "question_id": "q03-embedding-fields",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-embedding-gateway",
+          "vault://project/tsumgi/executor-contract/2-generic-request",
+          "vault://project/tsumgi/runtime-llama-cpp/dedicated-embedding-mode"
+        ],
+        "status": "degraded",
+        "wall_ms": 30086.7
+      },
+      {
+        "capsule_bytes": 2949,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 30091.0,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": "TimeoutError",
+        "fallback_reason": "level2_deadline",
+        "level": 0,
+        "llm_calls": 3,
+        "question_id": "q04-space-mismatch",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-embedding-gateway",
+          "vault://project/tsumgi/admin-console/first-run-setup-no-hash-in-the-config",
+          "vault://project/tsumgi/dual-resident-embedding-decision/outstanding-acceptance-gates"
+        ],
+        "status": "degraded",
+        "wall_ms": 30091.3
+      },
+      {
+        "capsule_bytes": 2908,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 28721.9,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": "response text is empty",
+        "fallback_reason": "level2_invalid_output",
+        "level": 0,
+        "llm_calls": 2,
+        "question_id": "q05-decision-authority",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-decision-gateway",
+          "vault://project/tsumgi/opencode-chat-acceptance/what-pass-means",
+          "vault://project/tsumgi/decision-d1-3b-gpu-deployment/limitations-and-failure-handling"
+        ],
+        "status": "degraded",
+        "wall_ms": 28722.1
+      },
+      {
+        "capsule_bytes": 2773,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 24904.2,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": "response text is empty",
+        "fallback_reason": "level2_invalid_output",
+        "level": 0,
+        "llm_calls": 2,
+        "question_id": "q06-stale-lease",
+        "refs": [
+          "vault://project/tsumgi/control-plane/lease-fencing",
+          "vault://project/tsumgi/protocol-v1/fenced-terminal-operations",
+          "vault://project/tsumgi/worker-contract/why-both-vram-values-exist"
+        ],
+        "status": "degraded",
+        "wall_ms": 24904.5
+      },
+      {
+        "capsule_bytes": 2797,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 25890.6,
+        "expected_file_hit": true,
+        "fact_retention": 0.3333333333333333,
+        "fallback_detail": "response text is empty",
+        "fallback_reason": "level2_invalid_output",
+        "level": 0,
+        "llm_calls": 2,
+        "question_id": "q07-heartbeat-ttl",
+        "refs": [
+          "vault://project/tsumgi/control-plane/heartbeat-and-ttl",
+          "vault://project/tsumgi/worker-liveness/cadence",
+          "vault://project/tsumgi/worker-offline-recovery/recovery-eligibility"
+        ],
+        "status": "degraded",
+        "wall_ms": 25890.9
+      },
+      {
+        "capsule_bytes": 2752,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 30082.0,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": "TimeoutError",
+        "fallback_reason": "level2_deadline",
+        "level": 0,
+        "llm_calls": 3,
+        "question_id": "q08-ollama-attach",
+        "refs": [
+          "vault://project/tsumgi/runtime-ollama/local-endpoint-ownership",
+          "vault://project/tsumgi/runtime-llama-cpp/server",
+          "vault://project/tsumgi/runtime-ollama/failure-behavior"
+        ],
+        "status": "degraded",
+        "wall_ms": 30082.3
+      },
+      {
+        "capsule_bytes": 2593,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 28316.1,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": "response was truncated by the output limit",
+        "fallback_reason": "level2_invalid_output",
+        "level": 0,
+        "llm_calls": 2,
+        "question_id": "q09-single-gpu",
+        "refs": [
+          "vault://project/tsumgi/runtime-ollama/single-gpu",
+          "vault://project/tsumgi/runtime-ollama/multi-gpu",
+          "vault://project/tsumgi/runtime-compatibility/ollama"
+        ],
+        "status": "degraded",
+        "wall_ms": 28316.4
+      },
+      {
+        "capsule_bytes": 2756,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 28734.8,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": "response text is empty",
+        "fallback_reason": "level2_invalid_output",
+        "level": 0,
+        "llm_calls": 2,
+        "question_id": "q10-enrollment",
+        "refs": [
+          "vault://project/tsumgi/host-migration/steps",
+          "vault://project/tsumgi/host-contract/8-enrollment-sequence",
+          "vault://project/tsumgi/control-plane/gpu-ownership"
+        ],
+        "status": "degraded",
+        "wall_ms": 28735.1
+      },
+      {
+        "capsule_bytes": 2772,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 30097.9,
+        "expected_file_hit": false,
+        "fact_retention": null,
+        "fallback_detail": "TimeoutError",
+        "fallback_reason": "level2_deadline",
+        "level": 0,
+        "llm_calls": 3,
+        "question_id": "q11-no-match",
+        "refs": [
+          "vault://project/tsumgi/installation/supported-installation-paths",
+          "vault://project/tsumgi/architecture/8-non-goals",
+          "vault://project/tsumgi/host-contract/7-secret-and-configuration-requirements"
+        ],
+        "status": "degraded",
+        "wall_ms": 30098.1
+      }
+    ],
+    "summary": {
+      "drift_flag_rate": null,
+      "expected_file_hit_rate": 0.909091,
+      "fact_retention": 0.483333,
+      "fallbacks": {
+        "level2_deadline": 4,
+        "level2_invalid_output": 7
+      },
+      "level2_answers": 0,
+      "mean_capsule_bytes": 2795.181818,
+      "mean_elapsed_ms": 24730.9,
+      "model_claims": 0
+    }
+  },
+  "provider": "openai-compatible:tsumgi.arc.upiscium.dev / qwen3.8-flash-next-coder",
+  "questions": 11,
+  "records": 449,
+  "run_log": {
+    "chain_ok": true,
+    "records": 11
+  },
+  "schema_version": "real-docs-report-v1",
+  "settings": {
+    "excerpt_chars": 512,
+    "plan_uses_task": true
+  },
+  "source": "https://github.com/upiscium/TSUMGI (public), docs/*.md at the revision named in the report"
+}

@@ -20,7 +20,7 @@ Run: `python -m kasane.evaluation.real_docs --docs-dir <TSUMGI docs> --base-url 
 
 An earlier 4B run of the same questions gave retention **0.70** (9 answered, 2 invalid output, drift 0.22). Both runs used temperature 0: the output of the small model on real text is **not stable between runs**, so a single run is weak evidence.
 
-`qwen3.8-flash-next-coder` was also started; every call but one failed with a provider failure (a network outage on the gateway host during the run), so that run was discarded and is **not reported**.
+A third model, `qwen3.8-flash-next-coder` ([report](report-qwen3.8-flash-next-coder.json); a first run was lost to a network outage and discarded, this is the second), **produced no usable Level 2 answer on any of the 11 questions**: 5 times the response text was empty, 2 times it was cut by the output limit (`level2_invalid_output` x7), and 4 times the 30 s deadline passed (`level2_deadline`). Every question fell back to the Level 0 capsule (retention 0.483, the same as Level 0). It appears to be a model that spends its output budget before writing the answer, so it cannot serve as the Librarian under this request format; this says nothing about its quality for other work, and the cause was not examined further.
 
 ## Reading the claims against the source
 
@@ -47,6 +47,6 @@ On real documents Level 2 **raises how many required facts reach the caller** (0
 ## Not verified
 
 - No private or user-chosen Vault; one document set (technical documentation, English, well structured); 11 questions written by the same agent that built the harness.
-- Two models, one run each (the 4B differs between runs); a third model was attempted and is missing.
+- Two models that worked, one run each (the 4B differs between runs); a third model gave no usable output.
 - Only 33 + 32 claims, read by one reader (the agent that ran the trial); an independent reader was not used.
 - The 1500-character window and `task` text off were not run on real documents (see `evaluation/caller-load/AB.md` for the synthetic corpus).
