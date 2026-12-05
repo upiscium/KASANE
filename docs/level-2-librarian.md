@@ -112,7 +112,16 @@ Settled by the owner:
 6. **Use of the caller's `task` text as Plan input: enabled by default** (decided after the A/B, Issue #85). On the caller-load corpus with `qwen3-4b-instruct-2507` it lifted fact retention and recall on the ambiguous queries at the default window (retention 0.83 to 1.00, recall 0.67 to 0.92), lowered the drift-flag rate and was not slower; at a 1500-character window it made no difference. The text sent is `task.summary` and `task.repository`. Switch it off with `LibrarianConfig(plan_uses_task=False)` or `KASANE_LEVEL2_PLAN_USES_TASK=0`.
 7. **Excerpt window: default stays 512 characters.** 1500 characters doubled retention on long bodies (0.28 to 0.56) but cost about a third more time and 1.7x the input tokens, and raised the drift-flag rate: an opt-in for Vaults with long records (`KASANE_LEVEL2_EXCERPT_CHARS`, 128..4000). Numbers and caveats (one model, 18 tasks): [`evaluation/caller-load/AB.md`](../evaluation/caller-load/AB.md).
 
-Level 2 trims the evidence that no claim cites, aiming at the lower level's capsule size for the same request (#92, measured in bytes; cited evidence and claims are never dropped for size, so it can still be larger: on the caller-load corpus about 1,990 B against 1,510 B, down from 2,560 B; see `evaluation/caller-load/AB.md`). Before Level 2 is recommended for general use: a smaller capsule (on this corpus a Level 2 capsule is larger than a Level 0 one, see the A/B) and a second model are still to be done.
+Level 2 trims the evidence that no claim cites, aiming at the lower level's capsule size for the same request (#92, measured in bytes; cited evidence and claims are never dropped for size, so it can still be larger: on the caller-load corpus about 1,990 B against 1,510 B, down from 2,560 B; see `evaluation/caller-load/AB.md`).
+
+**Verdict after the second model and the real-document trial (#101): opt-in only.** A second model (`qwen3.8-27b`) was run on all four A/B conditions (retention 0.917 at 1500 characters, `evaluation/caller-load/AB.md`), and Levels 0 and 2 were run on 449 sections of real documentation with 11 hand-written questions (`evaluation/real-docs/README.md`). On real text Level 2 raised fact retention (0.60 with `qwen3-4b-instruct-2507` and 0.70 with `qwen3.8-27b`, against 0.48 for Level 0), but:
+
+- the 4B model wrote claims that were wrong about *direction* (the steps of the opposite transition) and, in one run, a false absence claim, and its output differed between two runs at temperature 0; the drift flags did not catch these and fired on faithful claims whose sentence lay beyond the 512-character excerpt window;
+- both models missed facts that sit beyond the first 512 characters of a section (the model then either omits them or writes "the evidence does not specify"), so the window, and how the excerpt is chosen, is the main limit;
+- a third model (`qwen3.8-flash-next-coder`) gave no usable answer at all (empty or cut-off responses, deadlines), so not every model on the gateway can serve as the Librarian;
+- the 27B was faithful in what could be verified but slow (22.7 s on average, one request over the 30 s limit) and the capsule is still larger than Level 0's (#94).
+
+Open before a general recommendation: a record-aware excerpt (not the first characters), a check for absence claims, the capsule size (#94), and a trial on a Vault of the owner's choice read by someone other than the author of the harness.
 
 ## Implementation slices
 

@@ -60,3 +60,16 @@ Change: the capsule is trimmed to the size of the lower level's capsule for the 
 | Level 2 after | 1,994 | 0.865 | 0.979 | 0.094 |
 
 Retention and recall did not move; the drift-flag rate differs by one or two claims (single run, 18 tasks). The capsule is still about 30% larger than Level 0: claims, `context` and `unresolved` are the remaining difference. A prompt asking for shorter claims was tried and **rejected**: it lowered retention (0.844) and raised the drift-flag rate (0.19) while the capsule grew (more, shorter claims).
+
+## Second model at the 1500-character window (#101)
+
+The `qwen3.8-27b` runs above covered only the 512-character window. The two 1500-character conditions were added later ([`ab-qwen3.8-27b-1500.json`](ab-qwen3.8-27b-1500.json) / [`.md`](ab-qwen3.8-27b-1500.md); the first attempt aborted on a network outage and was re-run; no infrastructure failures in the reported run). Note that these runs use the capsule trimming of #92, the 512-character 27B rows above predate it (capsule bytes are not comparable between them).
+
+| Condition (27B) | Fact retention | Recall | Drift-flag rate | Mean / p95 time | Capsule bytes | Fallbacks |
+| --- | ---: | ---: | ---: | --- | ---: | --- |
+| task off, 512 (earlier run) | 0.865 | 0.958 | 0.000 | 16.3 s / 30.1 s | 2,488 | 2 deadline, 2 no valid claims |
+| task on, 512 (earlier run) | 0.865 | 0.958 | 0.000 | 16.4 s / 30.1 s | 2,463 | 2 deadline, 2 no valid claims |
+| task off, 1500 | 0.917 | 0.958 | 0.045 | 16.7 s / 28.6 s | 2,416 | 1 insufficient, 1 no valid claims |
+| task on, 1500 | 0.917 | 0.958 | 0.045 | 16.1 s / 24.0 s | 2,326 | 1 insufficient, 1 no valid claims |
+
+Long bodies (t16-t18) reach retention 0.556 at 1500 characters, the same as the 4B model; the `task` text again makes no difference for the 27B. The window helps (0.865 to 0.917) and no task hit the deadline this time, but the p95 time (24-29 s) is close to the 30 s limit, and one run per condition cannot separate that from queueing on the gateway.

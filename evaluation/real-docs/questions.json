@@ -1,0 +1,19 @@
+{
+  "schema_version": "real-docs-questions-v1",
+  "dataset_version": "tsumgi-docs-1",
+  "source": "https://github.com/upiscium/TSUMGI (public), docs/*.md at the revision named in the report",
+  "note": "Questions and needles were written by hand from the documents and checked with grep; a needle is a substring of the source text. Several facts (for example 'recommendation-only') occur in many documents on purpose.",
+  "questions": [
+    {"id": "q01-dev-mode-drain", "query": "what happens first when a worker is switched to development mode", "task": "I want to use the GPU of a TSUMGI worker for local development", "expected_files": ["borrowable-worker"], "facts": [{"id": "draining", "needles": ["DRAINING"]}, {"id": "stop-claiming", "needles": ["stop local job claiming"]}]},
+    {"id": "q02-drain-timeout", "query": "default drain timeout", "task": "I operate a borrowable TSUMGI worker", "expected_files": ["borrowable-worker"], "facts": [{"id": "unbounded", "needles": ["unbounded"]}]},
+    {"id": "q03-embedding-fields", "query": "required fields of an embeddings request", "task": "I call the TSUMGI embedding gateway from a client", "expected_files": ["protocol-v1"], "facts": [{"id": "input-type", "needles": ["x_tsumgi_input_type"]}, {"id": "space-pin", "needles": ["x_tsumgi_embedding_space_id"]}]},
+    {"id": "q04-space-mismatch", "query": "what error does a wrong embedding space id give", "task": "my embeddings request is rejected", "expected_files": ["protocol-v1"], "facts": [{"id": "409", "needles": ["409"]}, {"id": "mismatch", "needles": ["embedding_space_mismatch"]}]},
+    {"id": "q05-decision-authority", "query": "what authority does the decision gateway have", "task": "I consider using TSUMGI decisions to trigger actions", "expected_files": ["protocol-v1"], "facts": [{"id": "recommendation-only", "needles": ["recommendation-only"]}]},
+    {"id": "q06-stale-lease", "query": "why can a stale lease token not complete a job", "task": "I debug a job that a recovered worker tried to finish", "expected_files": ["control-plane"], "facts": [{"id": "unique-token", "needles": ["unique lease token"]}, {"id": "reclaimed", "needles": ["recovered and re-claimed"]}]},
+    {"id": "q07-heartbeat-ttl", "query": "what happens to a worker that misses its heartbeat TTL", "task": "a worker lost its network connection", "expected_files": ["control-plane"], "facts": [{"id": "offline", "needles": ["OFFLINE"]}, {"id": "no-new-work", "needles": ["cannot claim new work"]}, {"id": "lease-recovery", "needles": ["lease-expiry recovery"]}]},
+    {"id": "q08-ollama-attach", "query": "does the runtime attach to an already running ollama server", "task": "I run Ollama on the same node as a TSUMGI worker", "expected_files": ["runtime-ollama"], "facts": [{"id": "refuses", "needles": ["refuses to attach"]}, {"id": "not-owned", "needles": ["does not own"]}]},
+    {"id": "q09-single-gpu", "query": "which GPU does ollama use for a single_gpu demand", "task": "I plan a single-GPU Ollama deployment", "expected_files": ["runtime-ollama"], "facts": [{"id": "one-uuid", "needles": ["exactly the one GPU UUID"]}]},
+    {"id": "q10-enrollment", "query": "steps of worker enrollment", "task": "I add an existing Linux node as a TSUMGI worker", "expected_files": ["host-contract"], "facts": [{"id": "accelerator", "needles": ["accelerator identity preflight"]}, {"id": "executor", "needles": ["executor preflight"]}, {"id": "registration", "needles": ["worker registration"]}]},
+    {"id": "q11-no-match", "query": "kubernetes horizontal pod autoscaling configuration", "task": "I want to scale TSUMGI on Kubernetes", "expected_files": [], "facts": []}
+  ]
+}

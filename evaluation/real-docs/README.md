@@ -1,0 +1,52 @@
+# Level 2 on real documents (#101)
+
+Everything else in `evaluation/` uses synthetic corpora. This is a trial on **real text**: the public TSUMGI documentation (`docs/*.md` of https://github.com/upiscium/TSUMGI, a public repository), split into one canonical Vault record per `##` / `###` section (507 sections found, 58 dropped as shorter than 200 characters, 449 records; 8 bodies were cut at 3,500 characters). Nothing private was used or sent: no Vault, no `private/*` scope, no non-public repository. The endpoint is the maintainer's own TSUMGI gateway.
+
+Questions (`questions.json`, 11): written by hand from the documents; every fact is a substring of the source text and was checked with `grep`; one question has no answer in the documents (Kubernetes autoscaling). Several facts occur in many documents on purpose (`recommendation-only` in 8). The questions are mine, not a user's: they test whether specific, checkable facts reach the caller, not what users would ask.
+
+Run: `python -m kasane.evaluation.real_docs --docs-dir <TSUMGI docs> --base-url https://tsumgi.arc.upiscium.dev/v1 --model <name> --output <file>`. Output varies between runs; these reports are measurements. Level 0 runs in `fast`, Level 2 in `thorough` with `level2_policy="always"`, task text on, 512-character window, 30 s deadline. The reports keep every claim the model wrote with its cited records and per-claim drift terms; each run also wrote a hash-chained run log, verified (11 records, chain intact).
+
+## Results (11 questions, one run per model)
+
+| | Level 0 | Level 2, `qwen3-4b-instruct-2507` | Level 2, `qwen3.8-27b` |
+| --- | ---: | ---: | ---: |
+| Fact retention (needle in the capsule text) | 0.483 | 0.600 | 0.700 |
+| Expected document among the refs | 0.909 | 0.727 | 0.909 |
+| Mean capsule bytes | 2,780 | 3,641 | 3,260 |
+| Mean time per question (service-measured / wall clock) | 0.03 s | 9.4 s / 9.4 s | 22.7 s / 25.8 s |
+| Answered by Level 2 | - | 9 of 11 | 10 of 11 |
+| Fallbacks to Level 0 | - | 2 `level2_invalid_output` | 1 `level2_deadline` |
+| Model claims / with a drift flag | - | 32 / 6 | 33 / 9 |
+
+An earlier 4B run of the same questions gave retention **0.70** (9 answered, 2 invalid output, drift 0.22). Both runs used temperature 0: the output of the small model on real text is **not stable between runs**, so a single run is weak evidence.
+
+A third model, `qwen3.8-flash-next-coder` ([report](report-qwen3.8-flash-next-coder.json); a first run was lost to a network outage and discarded, this is the second), **produced no usable Level 2 answer on any of the 11 questions**: 5 times the response text was empty, 2 times it was cut by the output limit (`level2_invalid_output` x7), and 4 times the 30 s deadline passed (`level2_deadline`). Every question fell back to the Level 0 capsule (retention 0.483, the same as Level 0). It appears to be a model that spends its output budget before writing the answer, so it cannot serve as the Librarian under this request format; this says nothing about its quality for other work, and the cause was not examined further.
+
+## Reading the claims against the source
+
+I read every claim against its cited record (for the verifiable ones by `grep` on the source text). Findings:
+
+1. **4B: 2 of 32 claims were wrong in the same run, both about direction (q01).** It wrote "the first step in transitioning to development mode is to verify the exact configured GPU UUID set" and "the transition is rejected if an existing development or unrelated GPU process is present". Both are steps of the **opposite** transition (development to TSUMGI); the first step of TSUMGI to development is requesting `DRAINING`. The cited record is the right document but the wrong subsection. In the first 4B run a **false absence claim** also appeared ("the request structure does not specify required headers or payloads beyond authentication and capability"; the document does specify required fields).
+2. **27B: no claim I could verify was wrong (0 of 33).** Its q03/q04 claims say "the evidence does not specify the request body schema / the error code": true of the evidence it was shown, misleading as an answer, because the record does contain them.
+3. **The 512-character window is the main cause of misses.** q03 and q04 (required embedding fields, the 409 error) have retention 0.0 at both levels and for both models: the facts sit beyond the first 512 characters of the section the model sees, so the model either cannot state them or writes an absence claim. Level 0 misses them too (it returns excerpts of the same length).
+4. **Drift flags do not catch these errors.** The direction-reversed claims carried **no** flag. The flags that fired were on faithful claims: "Workers that exceed the configured TTL are marked OFFLINE and cannot claim new work" is verbatim from the source and was flagged for `cannot` because the sentence lies beyond the excerpt window. Flags measure "words not in the shown excerpt", not "wrong".
+5. **Fact retention overstates quality.** Needle-in-capsule counts a fact as retained when it appears anywhere in the capsule text, including evidence excerpts: in the first 4B run q01 scored 1.0 with the same wrong claims (its needles appeared in an evidence excerpt), in the second run 0.0.
+6. **Retrieval can get worse at Level 2.** For q10 (enrollment steps) the 4B capsule held three deployment records instead of the host-contract section Level 0 had found (retention 1.0 to 0.0); the likely cause is the model's query rewrite, which I did not check in the run log. The 4B hit rate is 0.727 against 0.909 for Level 0; the 27B equals Level 0.
+7. **No-match (q11) is not answered "no" at either level.** Both return three unrelated records (lexical overlap on "configuration", "kubernetes"); Level 2 wrote true statements from the non-goals sections ("TSUMGI is not a Kubernetes replacement"), which is more useful than empty but is not a clean no-match.
+8. **Time:** the 27B averages 22.7 s per question as measured by the service (25.8 s by wall clock) and one question hit the 30 s deadline (q10); the 4B averages 9.4 s. For two 27B questions the wall clock exceeds the service-measured time: q06 by 3.0 s and **q07 by 31.3 s (22.2 s measured, 53.5 s wall)**. The service's own measurement stayed within the 30 s limit; the extra time was spent outside the timed region (before the request starts or after the answer is built, for example while the run-log record was written) and I did not find the cause. It happened while the gateway host's name resolution was failing intermittently, so a host stall is possible but not shown. Treat the 27B timings as a lower bound.
+
+## Notes on the reports
+
+- The two committed reports were produced before two small fixes to the harness (capsule size counted in UTF-8 bytes, a `corpus` block with the section counts). In these reports `capsule_bytes` counts characters, which equals bytes except for the few multi-byte characters in some headings (for example an arrow), so the byte figures above are accurate to within a few bytes; the corpus counts are given in the text above. A new run records both.
+- `expected_file_hit` is an exact match on the file part of the reference (`/name/`), not a prefix test.
+
+## Verdict
+
+On real documents Level 2 **raises how many required facts reach the caller** (0.60 to 0.70 against 0.48) but is **not yet reliable enough to recommend beyond opt-in**: the small model makes direction and scope errors that no automatic check flags and is unstable between runs; the large model was faithful here but slow (close to the deadline). The two fixable causes are the 512-character window (with a record-aware choice of excerpt rather than the first characters) and the lack of a check for absence claims. Neither is addressed here.
+
+## Not verified
+
+- No private or user-chosen Vault; one document set (technical documentation, English, well structured); 11 questions written by the same agent that built the harness.
+- Two models that worked, one run each (the 4B differs between runs); a third model gave no usable output.
+- Only 33 + 32 claims, read by one reader (the agent that ran the trial); an independent reader was not used.
+- The 1500-character window and `task` text off were not run on real documents (see `evaluation/caller-load/AB.md` for the synthetic corpus).
