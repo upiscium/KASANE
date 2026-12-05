@@ -35,3 +35,25 @@ Reading the numbers: for short records the capsule envelope (schema fields, labe
 | `aggregate_compression_ratio` | 0.974 | 0.762 |
 
 The long runbooks (t16-t18) retain only 25-33% of their critical facts at Level 0 because the capsule carries bounded excerpts; that is the gap Level 2's evidence-preserving compression targets. `report-level0.json` and `report-level1.json` hold the per-task detail; a test fails if they drift from the code.
+
+## Level 1 with a real provider (#99)
+
+The baselines above use deterministic fake providers. [`level1-real-tsumgi-dual-notes-v1.json`](level1-real-tsumgi-dual-notes-v1.json) is the same corpus at Level 1 with the TSUMGI embedding space `dual-notes-v1` (1024 dimensions, `KASANE_RERANK_DOCUMENT_BYTES=300` because of the gateway's 128-token item limit, embedding-based cosine rerank), mode `thorough` so that Level 1 runs on every task. It is a **measurement** (it carries timings and the provider identity), not a reproducible snapshot; reproduce with `python -m kasane.evaluation.caller_load --level 1 --mode thorough --embedding-base-url <url> --embedding-model dual-notes-v1 --embedding-dialect tsumgi --rerank-document-bytes 300 --output <file>`.
+
+| Condition (same corpus, 18 tasks) | Fact retention | Recall | No-match accuracy | Mean capsule bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Level 0 (committed) | 0.823 | 0.958 | 1.00 | 1,506 |
+| Level 1, fake providers, `auto` (committed) | 0.781 | 0.917 | 1.00 | 1,532 |
+| Level 1, fake providers, `thorough` | 0.656 | 0.792 | 1.00 | 1,569 |
+| **Level 1, real provider, `thorough`** | **0.766** | **0.792** | **0.89** | 1,987 |
+
+All 18 tasks reached Level 1 (no fallback); mean time 4.0 s per task.
+
+Reading it:
+
+- **Level 1 with the real provider is not better than Level 0 on this corpus**: retention 0.77 against 0.82, recall 0.79 against 0.96, and the capsule is a third larger. It is better than the fake providers in the same mode (0.66 / 0.79).
+- **It never answers "no match".** The two no-match tasks (t14, t15) each returned three refs (no-match accuracy 0.89). The design drops a semantic hit with a score of zero ("not evidence"); a real embedding gives unrelated text a positive cosine (0.4 to 0.7 here), so nothing is ever dropped and the capsule always holds the top three records.
+- **A single cutoff does not separate the cases.** Per task, the best relevant score and the best irrelevant score overlap (t01: relevant 0.531, irrelevant up to 0.705; t16: 0.395 against 0.561; t17: 0.488 against 0.639; t10: 0.619 against 0.634). A global minimum score would lose relevant records or keep irrelevant ones.
+- Level 0 stays the better default on this corpus; `auto` only reaches Level 1 when Level 0 asks for it, which is why the committed `auto` numbers are closer to Level 0.
+
+Caveats: 18 tasks, synthetic, one embedding model, rerank documents cut to 300 bytes (the shortened text can hide the discriminating sentence in the long runbooks t16-t18), one run (the provider is deterministic, so repeats would not estimate variance). What would change the picture and was not tried: a native rerank model (a cross-encoder scores relevance, not similarity), a larger rerank document, a task-specific threshold, using Level 1 only to reorder Level 0 candidates (never to add or keep unrelated ones).

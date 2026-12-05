@@ -220,3 +220,25 @@ def test_no_match_needs_a_failed_capsule() -> None:
         {"expected_no_match": False}, {"status": "complete"}, ["r"]
     )
     assert not _no_match_correct({"expected_no_match": False}, {"status": "failed"}, [])
+
+
+def test_a_provider_run_in_thorough_mode_reports_diagnostics_and_identity(
+    tmp_path: Path,
+) -> None:
+    from kasane.evaluation.caller_load import generate_report
+    from kasane.retrieval.fake_embeddings import DeterministicEmbeddingProvider
+    from kasane.retrieval.rerank import DeterministicRerankProvider
+
+    report = generate_report(
+        ROOT / "corpus.json",
+        1,
+        tmp_path,
+        providers=(DeterministicEmbeddingProvider(), DeterministicRerankProvider()),
+        mode="thorough",
+    )
+
+    assert report["mode"] == "thorough"
+    assert report["providers"]["embedding"].startswith("test:deterministic-semantic")
+    levels = {t["diagnostics"]["level"] for t in report["per_task"]}
+    assert levels == {1}  # thorough runs Level 1 on every task
+    assert all("elapsed_ms" in t["diagnostics"] for t in report["per_task"])
