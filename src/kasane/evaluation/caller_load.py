@@ -320,7 +320,7 @@ def generate_report(
     report = evaluate(corpus, retrieve, diagnostics=providers is not None)
     report["level"] = level
     if providers is not None or mode is not None:
-        report["mode"] = mode
+        report["mode"] = mode or ("fast" if level == 0 else "auto")
     if providers is not None:
         report["providers"] = {
             "embedding": f"{providers[0].provider_id} / {providers[0].model_id}",
@@ -343,12 +343,21 @@ def main() -> None:
     args = parser.parse_args()
     providers = None
     if args.embedding_base_url:
+        import os
+
         from kasane.retrieval.openai_embeddings import level1_providers_from_env
 
+        if not args.embedding_model:
+            parser.error("--embedding-base-url needs --embedding-model")
         env = {
             "KASANE_EMBEDDING_BASE_URL": args.embedding_base_url,
-            "KASANE_EMBEDDING_MODEL": args.embedding_model or "",
+            "KASANE_EMBEDDING_MODEL": args.embedding_model,
         }
+        # A key or a pinned space id is read from the ambient environment, never
+        # from the command line (where it would end up in shell history).
+        for name in ("KASANE_EMBEDDING_API_KEY", "KASANE_EMBEDDING_SPACE_ID"):
+            if os.environ.get(name):
+                env[name] = os.environ[name]
         if args.embedding_dialect:
             env["KASANE_EMBEDDING_DIALECT"] = args.embedding_dialect
         if args.embedding_dimension:
