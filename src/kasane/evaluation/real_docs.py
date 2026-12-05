@@ -90,6 +90,24 @@ def build_records(docs_dir: Path, project: str) -> list[dict[str, Any]]:
     return records
 
 
+def corpus_stats(docs_dir: Path) -> dict[str, int]:
+    """How many sections were found, dropped as too short, and cut at the size cap."""
+
+    total = dropped = truncated = 0
+    for path in sorted(docs_dir.glob("*.md")):
+        parts = re.split(
+            r"^#{2,3} (.+)$", path.read_text(encoding="utf-8"), flags=re.MULTILINE
+        )
+        for body in parts[2::2]:
+            total += 1
+            body = body.strip()
+            if len(body) < MIN_SECTION_CHARS:
+                dropped += 1
+            elif len(body) > MAX_BODY_CHARS:
+                truncated += 1
+    return {"sections": total, "dropped_short": dropped, "truncated_at_cap": truncated}
+
+
 def _request(question: dict[str, Any], mode: str, project: str) -> dict[str, Any]:
     return {
         "schema_version": "0.1",
@@ -149,7 +167,7 @@ def _entry(
         "capsule_bytes": len(
             json.dumps(
                 capsule, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-            )
+            ).encode("utf-8")
         ),
         "fallback_reason": d.fallback_reason,
         "fallback_detail": d.fallback_detail,
@@ -233,6 +251,7 @@ def run_trial(
         "dataset_version": spec["dataset_version"],
         "source": spec["source"],
         "records": len(records),
+        "corpus": corpus_stats(docs_dir),
         "questions": len(spec["questions"]),
         "provider": f"{provider.provider_id} / {provider.model_id}",
         "settings": {"plan_uses_task": plan_uses_task, "excerpt_chars": excerpt_chars},

@@ -1,6 +1,6 @@
 # Level 2 on real documents (#101)
 
-Everything else in `evaluation/` uses synthetic corpora. This is a trial on **real text**: the public TSUMGI documentation (`docs/*.md` of https://github.com/upiscium/TSUMGI, a public repository), split into one canonical Vault record per `##` / `###` section (449 records, bodies cut at 3,500 characters). Nothing private was used or sent: no Vault, no `private/*` scope, no non-public repository. The endpoint is the maintainer's own TSUMGI gateway.
+Everything else in `evaluation/` uses synthetic corpora. This is a trial on **real text**: the public TSUMGI documentation (`docs/*.md` of https://github.com/upiscium/TSUMGI, a public repository), split into one canonical Vault record per `##` / `###` section (507 sections found, 58 dropped as shorter than 200 characters, 449 records; 8 bodies were cut at 3,500 characters). Nothing private was used or sent: no Vault, no `private/*` scope, no non-public repository. The endpoint is the maintainer's own TSUMGI gateway.
 
 Questions (`questions.json`, 11): written by hand from the documents; every fact is a substring of the source text and was checked with `grep`; one question has no answer in the documents (Kubernetes autoscaling). Several facts occur in many documents on purpose (`recommendation-only` in 8). The questions are mine, not a user's: they test whether specific, checkable facts reach the caller, not what users would ask.
 
@@ -13,7 +13,7 @@ Run: `python -m kasane.evaluation.real_docs --docs-dir <TSUMGI docs> --base-url 
 | Fact retention (needle in the capsule text) | 0.483 | 0.600 | 0.700 |
 | Expected document among the refs | 0.909 | 0.727 | 0.909 |
 | Mean capsule bytes | 2,780 | 3,641 | 3,260 |
-| Mean time per question | 0.03 s | 9.4 s | 22.7 s |
+| Mean time per question (service-measured / wall clock) | 0.03 s | 9.4 s / 9.4 s | 22.7 s / 25.8 s |
 | Answered by Level 2 | - | 9 of 11 | 10 of 11 |
 | Fallbacks to Level 0 | - | 2 `level2_invalid_output` | 1 `level2_deadline` |
 | Model claims / with a drift flag | - | 32 / 6 | 33 / 9 |
@@ -33,7 +33,12 @@ I read every claim against its cited record (for the verifiable ones by `grep` o
 5. **Fact retention overstates quality.** Needle-in-capsule counts a fact as retained when it appears anywhere in the capsule text, including evidence excerpts: in the first 4B run q01 scored 1.0 with the same wrong claims (its needles appeared in an evidence excerpt), in the second run 0.0.
 6. **Retrieval can get worse at Level 2.** For q10 (enrollment steps) the 4B capsule held three deployment records instead of the host-contract section Level 0 had found (retention 1.0 to 0.0); the likely cause is the model's query rewrite, which I did not check in the run log. The 4B hit rate is 0.727 against 0.909 for Level 0; the 27B equals Level 0.
 7. **No-match (q11) is not answered "no" at either level.** Both return three unrelated records (lexical overlap on "configuration", "kubernetes"); Level 2 wrote true statements from the non-goals sections ("TSUMGI is not a Kubernetes replacement"), which is more useful than empty but is not a clean no-match.
-8. **Time:** the 27B averages 22.7 s per question and one question hit the 30 s deadline (q10); one answered question (q07) took 53.5 s of wall time, above the 30 s whole-request limit; I did not investigate why (the gateway serves one request at a time per model; the deadline is checked between calls). The 4B averages 9.4 s.
+8. **Time:** the 27B averages 22.7 s per question as measured by the service (25.8 s by wall clock) and one question hit the 30 s deadline (q10); the 4B averages 9.4 s. For two 27B questions the wall clock exceeds the service-measured time: q06 by 3.0 s and **q07 by 31.3 s (22.2 s measured, 53.5 s wall)**. The service's own measurement stayed within the 30 s limit; the extra time was spent outside the timed region (before the request starts or after the answer is built, for example while the run-log record was written) and I did not find the cause. It happened while the gateway host's name resolution was failing intermittently, so a host stall is possible but not shown. Treat the 27B timings as a lower bound.
+
+## Notes on the reports
+
+- The two committed reports were produced before two small fixes to the harness (capsule size counted in UTF-8 bytes, a `corpus` block with the section counts). In these reports `capsule_bytes` counts characters, which equals bytes except for the few multi-byte characters in some headings (for example an arrow), so the byte figures above are accurate to within a few bytes; the corpus counts are given in the text above. A new run records both.
+- `expected_file_hit` is an exact match on the file part of the reference (`/name/`), not a prefix test.
 
 ## Verdict
 
