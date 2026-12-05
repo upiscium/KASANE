@@ -260,15 +260,27 @@ def evaluate(
     return report
 
 
-def level_retriever(corpus: dict[str, Any], level: int, workspace: Path) -> Retrieve:
-    """A retrieval callable over a fresh Vault built from the corpus."""
+def level_retriever(
+    corpus: dict[str, Any],
+    level: int,
+    workspace: Path,
+    *,
+    providers: tuple[Any, Any] | None = None,
+    mode: str | None = None,
+) -> Retrieve:
+    """A retrieval callable over a fresh Vault built from the corpus.
+
+    ``providers`` is an ``(embedding, rerank)`` pair replacing the deterministic
+    fakes at Level 1; ``mode`` overrides the request mode (``thorough`` makes
+    Level 1 run on every task instead of only when Level 0 asks for it).
+    """
 
     if level not in (0, 1):
         raise ValueError("only Level 0 and Level 1 are available")
     workspace.mkdir(parents=True, exist_ok=True)
     repository = VaultRepository(workspace / "vault.db")
     _store_records(repository, corpus["records"])
-    mode = "fast" if level == 0 else "auto"
+    mode = mode or ("fast" if level == 0 else "auto")
     if level == 0:
         level0 = Level0RetrievalService(repository, workspace / "index.db")
 
@@ -279,8 +291,10 @@ def level_retriever(corpus: dict[str, Any], level: int, workspace: Path) -> Retr
     level1 = Level1RetrievalService(
         repository,
         semantic_index_path=workspace / "semantic.db",
-        embedding_provider=DeterministicEmbeddingProvider(),
-        rerank_provider=DeterministicRerankProvider(),
+        embedding_provider=providers[0]
+        if providers
+        else DeterministicEmbeddingProvider(),
+        rerank_provider=providers[1] if providers else DeterministicRerankProvider(),
     )
 
     def retrieve1(request: dict[str, Any]) -> Any:
@@ -290,11 +304,28 @@ def level_retriever(corpus: dict[str, Any], level: int, workspace: Path) -> Retr
 
 
 def generate_report(
-    corpus_path: str | Path, level: int, workspace: str | Path
+    corpus_path: str | Path,
+    level: int,
+    workspace: str | Path,
+    *,
+    providers: tuple[Any, Any] | None = None,
+    mode: str | None = None,
 ) -> dict[str, Any]:
     corpus = load_corpus(corpus_path)
-    report = evaluate(corpus, level_retriever(corpus, level, Path(workspace)))
+    retrieve = level_retriever(
+        corpus, level, Path(workspace), providers=providers, mode=mode
+    )
+    # Real providers and non-default modes add timings and fallback reasons:
+    # those reports are measurements, not reproducible snapshots.
+    report = evaluate(corpus, retrieve, diagnostics=providers is not None)
     report["level"] = level
+    if providers is not None or mode is not None:
+        report["mode"] = mode or ("fast" if level == 0 else "auto")
+    if providers is not None:
+        report["providers"] = {
+            "embedding": f"{providers[0].provider_id} / {providers[0].model_id}",
+            "rerank": f"{providers[1].provider_id} / {providers[1].model_id}",
+        }
     return report
 
 
@@ -303,9 +334,41 @@ def main() -> None:
     parser.add_argument("--corpus", type=Path, default=default_root() / "corpus.json")
     parser.add_argument("--level", type=int, choices=(0, 1), default=1)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--mode", choices=("fast", "auto", "thorough"))
+    parser.add_argument("--embedding-base-url", help="real Level 1 providers (#99)")
+    parser.add_argument("--embedding-model")
+    parser.add_argument("--embedding-dialect", choices=("openai", "tsumgi"))
+    parser.add_argument("--embedding-dimension", type=int)
+    parser.add_argument("--rerank-document-bytes", type=int)
     args = parser.parse_args()
+    providers = None
+    if args.embedding_base_url:
+        import os
+
+        from kasane.retrieval.openai_embeddings import level1_providers_from_env
+
+        if not args.embedding_model:
+            parser.error("--embedding-base-url needs --embedding-model")
+        env = {
+            "KASANE_EMBEDDING_BASE_URL": args.embedding_base_url,
+            "KASANE_EMBEDDING_MODEL": args.embedding_model,
+        }
+        # A key or a pinned space id is read from the ambient environment, never
+        # from the command line (where it would end up in shell history).
+        for name in ("KASANE_EMBEDDING_API_KEY", "KASANE_EMBEDDING_SPACE_ID"):
+            if os.environ.get(name):
+                env[name] = os.environ[name]
+        if args.embedding_dialect:
+            env["KASANE_EMBEDDING_DIALECT"] = args.embedding_dialect
+        if args.embedding_dimension:
+            env["KASANE_EMBEDDING_DIMENSION"] = str(args.embedding_dimension)
+        if args.rerank_document_bytes:
+            env["KASANE_RERANK_DOCUMENT_BYTES"] = str(args.rerank_document_bytes)
+        providers = level1_providers_from_env(env)
     with tempfile.TemporaryDirectory(prefix="kasane-caller-load-") as temp:
-        report = generate_report(args.corpus, args.level, temp)
+        report = generate_report(
+            args.corpus, args.level, temp, providers=providers, mode=args.mode
+        )
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

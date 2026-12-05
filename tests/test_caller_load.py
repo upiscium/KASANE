@@ -164,6 +164,14 @@ def test_committed_reports_match_the_code(level: int, tmp_path: Path) -> None:
     assert report["metrics"]["no_match_accuracy"] == 1.0
 
 
+def test_the_committed_thorough_level1_report_matches_the_code(tmp_path: Path) -> None:
+    report = generate_report(CORPUS, 1, tmp_path, mode="thorough")
+
+    committed = json.loads((ROOT / "report-level1-thorough.json").read_text("utf-8"))
+    assert report == committed
+    assert report["mode"] == "thorough"
+
+
 def test_long_runbooks_expose_the_excerpt_gap(tmp_path: Path) -> None:
     report = generate_report(CORPUS, 0, tmp_path)
     long_tasks = [
@@ -220,3 +228,30 @@ def test_no_match_needs_a_failed_capsule() -> None:
         {"expected_no_match": False}, {"status": "complete"}, ["r"]
     )
     assert not _no_match_correct({"expected_no_match": False}, {"status": "failed"}, [])
+
+
+def test_a_provider_run_in_thorough_mode_reports_diagnostics_and_identity(
+    tmp_path: Path,
+) -> None:
+    from kasane.evaluation.caller_load import generate_report
+    from kasane.retrieval.fake_embeddings import DeterministicEmbeddingProvider
+    from kasane.retrieval.rerank import DeterministicRerankProvider
+
+    report = generate_report(
+        ROOT / "corpus.json",
+        1,
+        tmp_path,
+        providers=(DeterministicEmbeddingProvider(), DeterministicRerankProvider()),
+        mode="thorough",
+    )
+
+    assert report["mode"] == "thorough"
+    assert report["providers"]["embedding"] == (
+        "test:deterministic-semantic / test:golden-concepts-v1"
+    )
+    assert report["providers"]["rerank"] == (
+        "test:deterministic-reranker / test:hybrid-concepts-v1"
+    )
+    levels = {t["diagnostics"]["level"] for t in report["per_task"]}
+    assert levels == {1}  # thorough runs Level 1 on every task
+    assert all("elapsed_ms" in t["diagnostics"] for t in report["per_task"])

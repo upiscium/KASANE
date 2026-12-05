@@ -1,0 +1,924 @@
+{
+  "dataset_version": "caller-load-1",
+  "level": 1,
+  "metrics": {
+    "aggregate_compression_ratio": 3.789923,
+    "critical_fact_retention": 0.765625,
+    "mean_baseline_bytes": 3068.705882,
+    "mean_bytes_saved_ratio": -8.087722,
+    "mean_capsule_bytes": 1986.722222,
+    "mean_compression_ratio": 5.411492,
+    "model_claims": 0,
+    "no_match_accuracy": 0.888889,
+    "relevant_recall": 0.791667,
+    "unsupported_claim_rate": null
+  },
+  "mode": "thorough",
+  "per_task": [
+    {
+      "ambiguous_without_task": true,
+      "baseline_bytes": 8923,
+      "capsule_bytes": 1979,
+      "critical_fact_retention": 0.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 146,
+          "critical_facts": 2,
+          "evidence": 867,
+          "knowledge_refs": 325,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 6307.6,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/tls-certificate-rotation"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 0.0,
+      "selected_refs": [
+        "vault://global/ops/api-key-rotation",
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/session-token-rotation"
+      ],
+      "selected_source_bytes": 362,
+      "status": "degraded",
+      "task_id": "t01-rotate-keys-tls"
+    },
+    {
+      "ambiguous_without_task": true,
+      "baseline_bytes": 8923,
+      "capsule_bytes": 1979,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 146,
+          "critical_facts": 2,
+          "evidence": 867,
+          "knowledge_refs": 325,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3543.8,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/api-key-rotation"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/ops/api-key-rotation",
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/session-token-rotation"
+      ],
+      "selected_source_bytes": 362,
+      "status": "degraded",
+      "task_id": "t02-rotate-keys-api"
+    },
+    {
+      "ambiguous_without_task": true,
+      "baseline_bytes": 8923,
+      "capsule_bytes": 1979,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 146,
+          "critical_facts": 2,
+          "evidence": 867,
+          "knowledge_refs": 325,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3587.2,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/database-credential-rotation"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/api-key-rotation",
+        "vault://global/ops/session-token-rotation"
+      ],
+      "selected_source_bytes": 362,
+      "status": "degraded",
+      "task_id": "t03-rotate-db-credentials"
+    },
+    {
+      "ambiguous_without_task": true,
+      "baseline_bytes": 644,
+      "capsule_bytes": 1979,
+      "critical_fact_retention": 0.6666666666666666,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 146,
+          "critical_facts": 2,
+          "evidence": 867,
+          "knowledge_refs": 325,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3454.7,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/tls-certificate-rotation",
+        "vault://global/ops/api-key-rotation",
+        "vault://global/ops/database-credential-rotation"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 0.6666666666666666,
+      "selected_refs": [
+        "vault://global/ops/api-key-rotation",
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/session-token-rotation"
+      ],
+      "selected_source_bytes": 362,
+      "status": "degraded",
+      "task_id": "t04-rotate-ambiguous"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 150,
+      "capsule_bytes": 2035,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 141,
+          "critical_facts": 2,
+          "evidence": 937,
+          "knowledge_refs": 316,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3418.8,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/http/retry-policy"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/http/retry-policy",
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/api-key-rotation"
+      ],
+      "selected_source_bytes": 441,
+      "status": "degraded",
+      "task_id": "t05-retry"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 3023,
+      "capsule_bytes": 1808,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 142,
+          "critical_facts": 2,
+          "evidence": 717,
+          "knowledge_refs": 308,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3535.7,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/http/service-timeouts"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/http/service-timeouts",
+        "vault://project/service-b/cache-ttl",
+        "vault://project/service-a/cache-ttl"
+      ],
+      "selected_source_bytes": 229,
+      "status": "degraded",
+      "task_id": "t06-timeouts"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 112,
+      "capsule_bytes": 2013,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 141,
+          "critical_facts": 2,
+          "evidence": 907,
+          "knowledge_refs": 324,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3513.8,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/release/deployment-freeze"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/release/deployment-freeze",
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/api-key-rotation"
+      ],
+      "selected_source_bytes": 403,
+      "status": "degraded",
+      "task_id": "t07-freeze"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 132,
+      "capsule_bytes": 2036,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 142,
+          "critical_facts": 2,
+          "evidence": 928,
+          "knowledge_refs": 325,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3572.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/release/rollback-procedure"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/release/rollback-procedure",
+        "vault://global/ops/api-key-rotation",
+        "vault://global/ops/database-credential-rotation"
+      ],
+      "selected_source_bytes": 423,
+      "status": "degraded",
+      "task_id": "t08-rollback"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 3241,
+      "capsule_bytes": 2004,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 137,
+          "critical_facts": 2,
+          "evidence": 910,
+          "knowledge_refs": 316,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3537.5,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/log-retention"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/ops/log-retention",
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/api-key-rotation"
+      ],
+      "selected_source_bytes": 414,
+      "status": "degraded",
+      "task_id": "t09-log-retention"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 294,
+      "capsule_bytes": 2036,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 141,
+          "critical_facts": 2,
+          "evidence": 930,
+          "knowledge_refs": 324,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3545.3,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/backup-schedule"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/backup-schedule",
+        "vault://global/release/rollback-procedure"
+      ],
+      "selected_source_bytes": 426,
+      "status": "degraded",
+      "task_id": "t10-backup"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 3023,
+      "capsule_bytes": 2007,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 139,
+          "critical_facts": 2,
+          "evidence": 912,
+          "knowledge_refs": 315,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3541.7,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/http/api-pagination"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/http/api-pagination",
+        "vault://global/http/retry-policy",
+        "vault://global/ops/database-credential-rotation"
+      ],
+      "selected_source_bytes": 417,
+      "status": "degraded",
+      "task_id": "t11-pagination"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 101,
+      "capsule_bytes": 1767,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 148,
+          "critical_facts": 2,
+          "evidence": 665,
+          "knowledge_refs": 313,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3667.2,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://project/service-a/cache-ttl",
+        "vault://project/service-b/cache-ttl"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://project/service-a/cache-ttl",
+        "vault://project/service-b/cache-ttl",
+        "vault://global/ops/session-token-rotation"
+      ],
+      "selected_source_bytes": 172,
+      "status": "degraded",
+      "task_id": "t12-cache-ttl-conflict"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 52,
+      "capsule_bytes": 2027,
+      "critical_fact_retention": 1.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 137,
+          "critical_facts": 2,
+          "evidence": 769,
+          "knowledge_refs": 306,
+          "pitfalls": 176,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 6969.2,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/python/memory-limit"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/python/memory-limit",
+        "vault://global/http/api-pagination",
+        "vault://global/http/service-timeouts"
+      ],
+      "selected_source_bytes": 283,
+      "status": "degraded",
+      "task_id": "t13-memory-python-dev"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 52,
+      "capsule_bytes": 1919,
+      "critical_fact_retention": null,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 126,
+          "critical_facts": 2,
+          "evidence": 845,
+          "knowledge_refs": 307,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 6516.3,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [],
+      "model_claims": 0,
+      "no_match_correct": false,
+      "recall": null,
+      "selected_refs": [
+        "vault://global/http/api-pagination",
+        "vault://global/http/service-timeouts",
+        "vault://global/ops/api-key-rotation"
+      ],
+      "selected_source_bytes": 358,
+      "status": "degraded",
+      "task_id": "t14-memory-python-prod"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 2920,
+      "capsule_bytes": 1989,
+      "critical_fact_retention": 0.25,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 138,
+          "critical_facts": 2,
+          "evidence": 892,
+          "knowledge_refs": 318,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3404.3,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/incident-runbook"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 0.0,
+      "selected_refs": [
+        "vault://global/http/api-pagination",
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/api-key-rotation"
+      ],
+      "selected_source_bytes": 394,
+      "status": "degraded",
+      "task_id": "t16-incident-runbook"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 3023,
+      "capsule_bytes": 2020,
+      "critical_fact_retention": 0.0,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 140,
+          "critical_facts": 2,
+          "evidence": 919,
+          "knowledge_refs": 320,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3425.7,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/database-migration-runbook"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 0.0,
+      "selected_refs": [
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/http/service-timeouts",
+        "vault://global/ops/api-key-rotation"
+      ],
+      "selected_source_bytes": 419,
+      "status": "degraded",
+      "task_id": "t17-migration-runbook"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 8632,
+      "capsule_bytes": 2195,
+      "critical_fact_retention": 0.3333333333333333,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 145,
+          "critical_facts": 2,
+          "evidence": 1090,
+          "knowledge_refs": 319,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3354.6,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [
+        "vault://global/ops/capacity-planning"
+      ],
+      "model_claims": 0,
+      "no_match_correct": true,
+      "recall": 1.0,
+      "selected_refs": [
+        "vault://global/ops/capacity-planning",
+        "vault://global/http/api-pagination",
+        "vault://global/ops/database-credential-rotation"
+      ],
+      "selected_source_bytes": 3084,
+      "status": "degraded",
+      "task_id": "t18-capacity"
+    },
+    {
+      "ambiguous_without_task": false,
+      "baseline_bytes": 0,
+      "capsule_bytes": 1989,
+      "critical_fact_retention": null,
+      "diagnostics": {
+        "capsule_field_bytes": {
+          "budget": 215,
+          "constraints": 2,
+          "context": 138,
+          "critical_facts": 2,
+          "evidence": 892,
+          "knowledge_refs": 318,
+          "pitfalls": 2,
+          "retrieval": 77,
+          "schema_version": 5,
+          "status": 10,
+          "unresolved": 176
+        },
+        "claims_dropped": 0,
+        "drift_flagged": 0,
+        "elapsed_ms": 3461.3,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 1,
+        "llm_calls": 0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "model_claims": 0,
+        "path": [
+          0,
+          1
+        ]
+      },
+      "drift_flagged_claims": 0,
+      "expected_relevant_refs": [],
+      "model_claims": 0,
+      "no_match_correct": false,
+      "recall": null,
+      "selected_refs": [
+        "vault://global/http/api-pagination",
+        "vault://global/ops/database-credential-rotation",
+        "vault://global/ops/api-key-rotation"
+      ],
+      "selected_source_bytes": 394,
+      "status": "degraded",
+      "task_id": "t15-no-match"
+    }
+  ],
+  "providers": {
+    "embedding": "openai-compatible-embeddings:https://tsumgi.arc.upiscium.dev / dual-notes-v1@sha256:72c9a0e1139a46b86d078dc201f04a8b084966e7977df5d0cb28a681cd54896d",
+    "rerank": "embedding-rerank:openai-compatible-embeddings:https://tsumgi.arc.upiscium.dev / dual-notes-v1@sha256:72c9a0e1139a46b86d078dc201f04a8b084966e7977df5d0cb28a681cd54896d"
+  },
+  "schema_version": "caller-load-report-v1",
+  "task_count": 18
+}
