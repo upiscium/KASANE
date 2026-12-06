@@ -155,6 +155,10 @@ def test_compose_passes_the_ritsu_policy_and_carries_labels(stack: Path) -> None
         assert labels["ritsu.mcp.name"] == name
         assert labels["ritsu.mcp.endpoint"] == name
         assert labels["ritsu.mcp.upstream"] == f"http://127.0.0.1:{port}/mcp"
+        # only the writer opts in to receive the gateway-set client id
+        assert labels.get("ritsu.mcp.identity") == (
+            "header" if name == "kasane-writer" else None
+        )
         assert svc["ports"][0]["host_ip"] == "127.0.0.1"
         assert svc["healthcheck"]["test"][0] == "CMD"
         assert f"127.0.0.1:{port}" in svc["command"]
@@ -169,7 +173,10 @@ def test_only_the_writer_can_write_and_it_is_opt_in(stack: Path) -> None:
     assert "--allow-write" not in default["services"]["kasane"]["command"]
     writer = with_write["services"]["kasane-writer"]["command"]
     assert "--allow-write" in writer
-    assert writer[writer.index("--actor") + 1] == "ritsu-agent"
+    # the actor of each write is the header the gateway sets, never a fixed identity
+    assert writer[writer.index("--trusted-identity-header") + 1] == "X-Ritsu-Client"
+    assert "--actor" not in writer and "--session" not in writer
+    assert "--trusted-identity-header" not in default["services"]["kasane"]["command"]
 
 
 def test_policy_checker_detects_violations(tmp_path: Path) -> None:
@@ -250,4 +257,38 @@ def test_compose_has_safe_defaults_when_env_is_empty(stack: Path) -> None:
     assert "127.0.0.1:18100" in reader
     writer = config["services"]["kasane-writer"]["command"]
     assert "127.0.0.1:18101" in writer
-    assert writer[writer.index("--actor") + 1] == "ritsu-agent"
+    assert writer[writer.index("--trusted-identity-header") + 1] == "X-Ritsu-Client"
+    assert writer[writer.index("--model") + 1] == "unspecified"
+
+
+def test_ritsu_labels_are_literal_because_ritsu_does_not_expand_variables() -> None:
+    """RITSU reads the labels with `docker compose config --no-interpolate`: a `${...}` in
+    them makes the candidate invalid ("variables are not expanded"). Found on a real RITSU."""
+    labels = [
+        line.strip()
+        for line in (STACK_SRC / "compose.yml").read_text().splitlines()
+        if line.strip().startswith("ritsu.mcp.")
+    ]
+    assert len(labels) >= 9  # four per service plus the writer's identity
+    assert [line for line in labels if "$" in line] == []
+
+
+def test_ritsu_labels_are_literal_in_either_label_syntax() -> None:
+    """Labels may also be written as a list (`- ritsu.mcp.x=...`): check that form too."""
+    lines = [
+        line.strip().lstrip("- ").strip()
+        for line in (STACK_SRC / "compose.yml").read_text().splitlines()
+        if "ritsu.mcp." in line and not line.strip().startswith("#")
+    ]
+    assert lines and [line for line in lines if "$" in line] == []
+
+
+def test_the_writer_actor_is_not_configurable_anywhere_in_the_stack() -> None:
+    """The actor comes from the gateway header. A fixed actor/session set through the
+    environment would conflict with --trusted-identity-header and fail only at runtime."""
+    compose = (STACK_SRC / "compose.yml").read_text()
+    example = (STACK_SRC / ".env.example").read_text()
+    for text in (compose, example):
+        for name in ("KASANE_ACTOR", "KASANE_SESSION", "KASANE_WRITER_ACTOR"):
+            assert name not in text
+    assert "--actor" not in compose and "--session" not in compose
