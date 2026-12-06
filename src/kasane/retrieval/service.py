@@ -25,6 +25,7 @@ from .eligibility import (
     scope_specificity,
     status_tier,
 )
+from .excerpt import best_window
 from .index import DerivedLexicalIndex, normalized_terms
 from .level2 import assemble_level2
 from .librarian import (
@@ -353,7 +354,15 @@ class Level0RetrievalService:
         degraded: bool,
         level: int = 0,
         path: tuple[int, ...] = (0,),
+        excerpts: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
+        """The evidence part of a capsule.
+
+        ``excerpts`` (Level 2) maps a ref to the exact text the Librarian was
+        shown: a claim then traces to text the caller can read in the capsule,
+        instead of to a different part of the record.
+        """
+
         knowledge_refs: list[dict[str, Any]] = []
         evidence: list[dict[str, Any]] = []
         context_parts: list[str] = []
@@ -375,7 +384,9 @@ class Level0RetrievalService:
                 {
                     "id": evidence_id,
                     "knowledge_ref": knowledge_id,
-                    "excerpt": self._excerpt(record.body, record.title, request.query),
+                    "excerpt": excerpts[record.knowledge_ref]
+                    if excerpts is not None and record.knowledge_ref in excerpts
+                    else self._excerpt(record.body, record.title, request.query),
                     "provenance": self._provenance(record),
                 }
             )
@@ -1102,7 +1113,8 @@ class Level1RetrievalService:
                         record.knowledge_ref,
                         str(record.revision),
                         record.title,
-                        self.level0._excerpt(
+                        # The window with the most query terms, not the first hit.
+                        best_window(
                             record.body,
                             record.title,
                             query,

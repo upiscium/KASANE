@@ -50,3 +50,23 @@ On real documents Level 2 **raises how many required facts reach the caller** (0
 - Two models that worked, one run each (the 4B differs between runs); a third model gave no usable output.
 - Only 33 + 32 claims, read by one reader (the agent that ran the trial); an independent reader was not used.
 - The 1500-character window and `task` text off were not run on real documents (see `evaluation/caller-load/AB.md` for the synthetic corpus).
+
+## After the query-aware excerpt window (#94)
+
+The model used to see the first 512 characters around the *first* place a query term occurs; it now sees the window that covers the most distinct query terms (`kasane.retrieval.excerpt.best_window`), and the capsule's evidence is that same text (capped at the schema's 512 characters), so a claim traces to text the caller can read. Same questions, one run per model ([4B](report-excerpt-window-qwen3-4b-instruct-2507.json), [27B](report-excerpt-window-qwen3.8-27b.json); no network failures in either):
+
+| | 4B before | 4B after | 27B before | 27B after |
+| --- | ---: | ---: | ---: | ---: |
+| Fact retention | 0.600 | 0.500 | 0.700 | 0.750 |
+| Expected document among the refs | 0.727 | 0.636 | 0.909 | 0.909 |
+| Mean capsule bytes | 3,641 | 4,262 | 3,260 | 3,649 |
+| Answered by Level 2 | 9 | 9 | 10 | 11 |
+| Claims with a drift flag | 6 / 32 | 4 / 28 | 9 / 33 | 2 / 41 |
+
+What changed, read against the source:
+
+- **27B q03 (required embedding fields) is now answered correctly and completely** (`x_tsumgi_input_type`, `x_tsumgi_embedding_space_id`, the `409 embedding_space_mismatch` rule); before, retention was 0.0 and it wrote "the evidence does not specify". This is the case the window was meant to fix.
+- **The drift flags became meaningful.** Before, they fired on faithful claims whose sentence lay outside the shown excerpt (27B 9 of 33); now the claim and the capsule evidence are the same text (2 of 41). They are still only a word check.
+- **q04 is not fixed**: the 27B still writes "the evidence does not specify the error code" for the question whose window selection does not reach the `409` sentence; the term overlap with the query ("embedding space id") ranks other stretches higher. Absence claims remain a problem.
+- **Errors without a flag remain.** The 4B again describes the opposite transition for q01 ("the transition to development mode requires exact GPU UUID validation..." is the development-to-TSUMGI step), and the 27B states for q01 that the *first* step of the TSUMGI-to-development transition is waiting for the active job to finish (it is the fourth; the first is requesting `DRAINING`). Neither carries a drift flag.
+- **Size grew** because the capsule now carries up to 512 characters per evidence item instead of 320 (+17% for the 4B, +12% for the 27B here). 4B numbers are noisy between runs (retention 0.50 against 0.60 and 0.70 in earlier runs).

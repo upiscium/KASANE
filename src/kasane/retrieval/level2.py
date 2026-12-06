@@ -14,8 +14,12 @@ from dataclasses import replace
 from typing import Any
 
 from .budget import BudgetAccountant, Measurement
+from .excerpt import best_window
 from .librarian import ComposedClaim, LibrarianResult
 from .models import RetrievalRequest
+
+# The capsule schema's bound on one evidence excerpt (a longer model window is cut).
+EVIDENCE_EXCERPT_MAX = 512
 
 _CLAIM_FIELD = {
     "critical_fact": "critical_facts",
@@ -59,6 +63,16 @@ def assemble_level2(
     cap = request.budget.max_evidence_items
     candidates = ranked[:cap]
     claim_total = len(composition.claims)
+    # The capsule shows the text the model saw, so claims trace to it.
+    # A model window longer than the schema's bound is cut to the stretch of it
+    # that is densest in the request's terms, not to its first characters, so the
+    # supporting text is the part the caller can read.
+    shown = {
+        c.knowledge_ref: c.excerpt
+        if len(c.excerpt) <= EVIDENCE_EXCERPT_MAX
+        else best_window(c.excerpt, "", request.query, EVIDENCE_EXCERPT_MAX)
+        for c in result.candidates
+    }
     start = len(candidates)
     if byte_ceiling is not None:
         # Uncited evidence is padding: trim it to the ceiling, never below the
@@ -66,7 +80,12 @@ def assemble_level2(
         start = min(start, max(cited, 1))
         for selected_count in range(len(candidates), start, -1):
             base = level0._evidence_payload(
-                request, candidates[:selected_count], degraded=False, level=2, path=path
+                request,
+                candidates[:selected_count],
+                degraded=False,
+                level=2,
+                path=path,
+                excerpts=shown,
             )
             payload = _payload(base, result, selected_count, claim_total, False)
             outcome = "degraded" if payload["status"] == "degraded" else "within_budget"
@@ -77,7 +96,12 @@ def assemble_level2(
         selected = candidates[:selected_count]
         degraded = cited > selected_count  # cited evidence had to be cut
         base = level0._evidence_payload(
-            request, selected, degraded=degraded, level=2, path=path
+            request,
+            selected,
+            degraded=degraded,
+            level=2,
+            path=path,
+            excerpts=shown,
         )
         for claim_limit in range(claim_total, -1, -1):
             payload = _payload(base, result, selected_count, claim_limit, degraded)

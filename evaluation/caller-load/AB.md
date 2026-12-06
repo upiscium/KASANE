@@ -73,3 +73,15 @@ The `qwen3.8-27b` runs above covered only the 512-character window. The two 1500
 | task on, 1500 | 0.917 | 0.958 | 0.045 | 16.1 s / 24.0 s | 2,326 | 1 insufficient, 1 no valid claims |
 
 Long bodies (t16-t18) reach retention 0.556 at 1500 characters, the same as the 4B model; the `task` text again makes no difference for the 27B. The window helps (0.865 to 0.917) and no task hit the deadline this time, but the p95 time (24-29 s) is close to the 30 s limit, and one run per condition cannot separate that from queueing on the gateway.
+
+## Query-aware excerpt window (#94)
+
+[`ab-excerpt-window-qwen3-4b-instruct-2507.json`](ab-excerpt-window-qwen3-4b-instruct-2507.json) / [`.md`](ab-excerpt-window-qwen3-4b-instruct-2507.md): `task-on-512` with the window that covers the most query terms and with the capsule evidence equal to the text the model saw (no network failures). Same model and condition, single runs:
+
+| | Mean capsule bytes | Fact retention | Recall | Drift-flag rate | Level 2 rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Level 0 (baseline) | 1,506 | 0.823 | 0.958 | - | - |
+| Level 2 after #92 (trim uncited evidence) | 1,994 | 0.865 | 0.979 | 0.094 | 0.833 |
+| Level 2 with the query-aware window | 2,098 | 0.844 | 0.979 | 0.029 | 0.889 |
+
+The synthetic records are short, so the window rarely differs from the first characters; the capsule grew by about 100 bytes because each evidence item may now be up to 512 characters (before: 320), retention moved by one task's worth (0.021) in the wrong direction, within the noise of one run per condition, and the drift-flag rate fell. Where the window matters is long records: see `evaluation/real-docs/README.md`. Per Level 2 task the capsule is about 2,130 bytes: evidence 611, `unresolved` 305, `context` 287, claims 430, `budget` 219 (a fixed part), `knowledge_refs` 179; claims average 2.4 per task, so a cap on their number would remove little.
