@@ -6,10 +6,15 @@
 # cap_add, no devices, no docker.sock, no bind mount outside the stack directory,
 # build context inside the stack directory.
 #
-# `kasane` is read-only. The optional `kasane-writer` (profile `write`) can write and
-# runs under ONE fixed writer identity from its configuration; RITSU clients that
-# should write reach it through its own endpoint. Both share the `kasane-data` volume
-# (one SQLite Vault; WAL allows concurrent readers and a writer).
+# `kasane` is read-only. The optional `kasane-writer` (profile `write`) can write; RITSU
+# clients that should write reach it through its own endpoint. The writer takes each
+# write's actor from the header `X-Ritsu-Client`, which RITSU sets from the client it
+# authenticated (label `ritsu.mcp.identity: "header"`, RITSU #50); the header is trusted
+# only because the port is bound to loopback and only the gateway reaches it. Both services
+# share the `kasane-data` volume (one SQLite Vault; WAL allows concurrent readers and a writer).
+#
+# RITSU does not expand variables in `ritsu.mcp.*` labels: keep their values literal
+# (the host ports in the upstream labels must match KASANE_PORT / KASANE_WRITER_PORT).
 services:
   kasane:
     build: .
@@ -42,7 +47,7 @@ services:
       ritsu.mcp.enable: "true"
       ritsu.mcp.name: "kasane"
       ritsu.mcp.endpoint: "kasane"
-      ritsu.mcp.upstream: "http://127.0.0.1:${KASANE_PORT:-18100}/mcp"
+      ritsu.mcp.upstream: "http://127.0.0.1:18100/mcp"
 
   kasane-writer:
     profiles: ["write"]
@@ -62,12 +67,10 @@ services:
       - --allowed-host
       - 127.0.0.1:${KASANE_WRITER_PORT:-18101}
       - --allow-write
-      - --actor
-      - ${KASANE_WRITER_ACTOR:-ritsu-agent}
       - --model
       - ${KASANE_WRITER_MODEL:-unspecified}
-      - --session
-      - ${KASANE_WRITER_ACTOR:-ritsu-agent}
+      - --trusted-identity-header
+      - X-Ritsu-Client
     ports:
       - "127.0.0.1:${KASANE_WRITER_PORT:-18101}:8000"
     volumes:
@@ -83,7 +86,8 @@ services:
       ritsu.mcp.enable: "true"
       ritsu.mcp.name: "kasane-writer"
       ritsu.mcp.endpoint: "kasane-writer"
-      ritsu.mcp.upstream: "http://127.0.0.1:${KASANE_WRITER_PORT:-18101}/mcp"
+      ritsu.mcp.upstream: "http://127.0.0.1:18101/mcp"
+      ritsu.mcp.identity: "header"
 
 volumes:
   kasane-data:
