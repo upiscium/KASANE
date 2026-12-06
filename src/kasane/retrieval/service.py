@@ -384,8 +384,9 @@ class Level0RetrievalService:
                 {
                     "id": evidence_id,
                     "knowledge_ref": knowledge_id,
-                    "excerpt": (excerpts or {}).get(record.knowledge_ref)
-                    or self._excerpt(record.body, record.title, request.query),
+                    "excerpt": excerpts[record.knowledge_ref]
+                    if excerpts is not None and record.knowledge_ref in excerpts
+                    else self._excerpt(record.body, record.title, request.query),
                     "provenance": self._provenance(record),
                 }
             )

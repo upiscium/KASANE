@@ -14,6 +14,7 @@ from dataclasses import replace
 from typing import Any
 
 from .budget import BudgetAccountant, Measurement
+from .excerpt import best_window
 from .librarian import ComposedClaim, LibrarianResult
 from .models import RetrievalRequest
 
@@ -63,8 +64,14 @@ def assemble_level2(
     candidates = ranked[:cap]
     claim_total = len(composition.claims)
     # The capsule shows the text the model saw, so claims trace to it.
+    # A model window longer than the schema's bound is cut to the stretch of it
+    # that is densest in the request's terms, not to its first characters, so the
+    # supporting text is the part the caller can read.
     shown = {
-        c.knowledge_ref: c.excerpt[:EVIDENCE_EXCERPT_MAX] for c in result.candidates
+        c.knowledge_ref: c.excerpt
+        if len(c.excerpt) <= EVIDENCE_EXCERPT_MAX
+        else best_window(c.excerpt, "", request.query, EVIDENCE_EXCERPT_MAX)
+        for c in result.candidates
     }
     start = len(candidates)
     if byte_ceiling is not None:

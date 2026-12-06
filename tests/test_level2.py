@@ -1046,3 +1046,45 @@ def test_a_longer_model_window_never_breaks_the_capsule_excerpt_bound(
     capsule = result.artifact
     validate_contract("context-capsule.schema.json", capsule)
     assert all(len(e["excerpt"]) <= 512 for e in capsule["evidence"])
+
+
+def test_with_a_long_window_the_capsule_keeps_the_supporting_sentence(
+    tmp_path: Path,
+) -> None:
+    from kasane.retrieval.librarian import LibrarianConfig
+
+    filler = "Background paragraph about layout and hosts. " * 25
+    answer = "The gateway returns 409 embedding_space_mismatch for a wrong space id."
+    records = [
+        {
+            "knowledge_ref": "vault://global/ops/gateway-notes",
+            "knowledge_type": "guidance",
+            "title": "Gateway notes",
+            "body": filler + answer + " End.",  # the whole record fits the window
+            "tags": [],
+            "status": "canonical",
+        }
+    ]
+    repository = VaultRepository(tmp_path / "vault.db")
+    _store_records(repository, records)
+    provider = ScriptedLLMProvider(
+        [
+            plan("error for a wrong space id"),
+            assess(),
+            compose([claim("a wrong space id gives 409 embedding_space_mismatch")]),
+        ]
+    )
+    service = Level1RetrievalService(
+        repository,
+        llm_provider=provider,
+        librarian_config=LibrarianConfig(excerpt_chars=1500),
+        level2_policy="always",
+    )
+
+    result = service.retrieve(request("error for a wrong space id"))
+
+    capsule = result.artifact
+    assert capsule["retrieval"]["level"] == 2
+    validate_contract("context-capsule.schema.json", capsule)
+    assert "409 embedding_space_mismatch" in capsule["evidence"][0]["excerpt"]
+    assert len(capsule["evidence"][0]["excerpt"]) <= 512
