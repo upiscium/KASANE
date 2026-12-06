@@ -271,3 +271,24 @@ def test_ritsu_labels_are_literal_because_ritsu_does_not_expand_variables() -> N
     ]
     assert len(labels) >= 9  # four per service plus the writer's identity
     assert [line for line in labels if "$" in line] == []
+
+
+def test_ritsu_labels_are_literal_in_either_label_syntax() -> None:
+    """Labels may also be written as a list (`- ritsu.mcp.x=...`): check that form too."""
+    lines = [
+        line.strip().lstrip("- ").strip()
+        for line in (STACK_SRC / "compose.yml").read_text().splitlines()
+        if "ritsu.mcp." in line and not line.strip().startswith("#")
+    ]
+    assert lines and [line for line in lines if "$" in line] == []
+
+
+def test_the_writer_actor_is_not_configurable_anywhere_in_the_stack() -> None:
+    """The actor comes from the gateway header. A fixed actor/session set through the
+    environment would conflict with --trusted-identity-header and fail only at runtime."""
+    compose = (STACK_SRC / "compose.yml").read_text()
+    example = (STACK_SRC / ".env.example").read_text()
+    for text in (compose, example):
+        for name in ("KASANE_ACTOR", "KASANE_SESSION", "KASANE_WRITER_ACTOR"):
+            assert name not in text
+    assert "--actor" not in compose and "--session" not in compose
