@@ -72,8 +72,26 @@ Behind a gateway every client shares one upstream connection, and KASANE's trust
 - `private/*` knowledge is returned to any client allowed to call `kasane_retrieve` that names that scope; KASANE has no read ACL yet (#69). Use separate Vaults or endpoint-level allow rules for restricted audiences.
 - Level 2 (when it exists) sends knowledge text to the configured LLM endpoint; judging whether that endpoint is external and whether private knowledge may go there is the operator's responsibility (`level-2-librarian.md`).
 
+## Re-running the end-to-end check
+
+The check done on 2026-12-06 (below) was manual. `deploy/ritsu/acceptance.py` repeats the part that can be scripted; `prepare-stack.sh` copies it into the stack directory. Run it after changing the stack, the gateway or KASANE, from any machine that reaches the gateway; tokens go in the environment, never on the command line:
+
+```sh
+export RITSU_TOKEN_A=... RITSU_TOKEN_B=...      # two RITSU clients, A and B
+python acceptance.py \
+    --reader-url https://<ritsu-host>/kasane/kasane/ \
+    --writer-url https://<ritsu-host>/kasane-writer/kasane-writer/
+```
+
+Client A needs `kasane_retrieve` on `kasane` and `kasane_propose` and `kasane_verify` on `kasane-writer`; client B needs `kasane_corroborate` on `kasane-writer`. The six checks must all print PASS: the reader lists and answers `kasane_retrieve`; A can propose; **B's corroboration of A's proposal counts (`corroborations` is 1: the two clients are two different actors)**; A cannot verify its own proposal. If both clients are seen as one actor the corroboration check fails with `corroborations=0`.
+
+`--direct` replaces the gateway: the script sets `X-Ritsu-Client` itself for two made-up clients (`acceptance-a`, `acceptance-b`), needs no tokens, and reaches the two upstream ports directly (for example over an SSH tunnel with the same local port numbers, because of `--allowed-host`). It checks KASANE, the image and the ports, **not RITSU**.
+
+Notes: the client id is determined by the token (one RITSU client, however many tokens it has, is one actor), so A and B must be two clients. The script writes one test proposal in `private/ritsu-acceptance` (its reference is printed first, a unique one per run); it stays a T0 candidate and is not returned by default. Archive it with `docker compose exec kasane-writer kasane-admin quarantine --ref <ref> --reason "acceptance run" --yes` (a dry run without `--yes`). Then `docker compose exec kasane-writer kasane-admin events --ref <ref>` must show actor `<id of A>` for the proposal and `<id of B>` for the corroboration (sessions `gw:<id>`). The script cannot check the trust boundary: confirm separately that the writer port is not reachable from another host.
+
 ## Verification status
 
 - Verified by automated tests: the compose file renders (`docker compose config`), passes a copy of RITSU's compose policy, carries the labels (literal values) and loopback ports, enables writes only in the opt-in service, which takes its actor from the gateway header; two server instances share one Vault file and a proposal written through one is retrievable through the other; the HTTP transport, `/health` and annotations (`tests/test_mcp_http.py`).
 - **Verified end to end on a RITSU acceptance VM (2026-12-06, #100; RITSU main at commit `cb72780`, single manual run):** the image builds from the prepared stack; `kasane-admin init` creates the Vault; `/health` answers and the containers are healthy; both candidates register in the admin UI and the tools are approved; through the gateway, `kasane_retrieve` (read-only endpoint) and `kasane_propose` / `kasane_corroborate` (writer endpoint) succeed; with two RITSU clients the KASANE event log records the **gateway client ids** as actors (one client creates, the other corroborates); a client that sends its own `X-Ritsu-Client` (or any `X-Ritsu-*`) is still recorded under its own id; a tool without an allow rule is refused by RITSU (`no_allow`); the read-only endpoint cannot write (`unpublished`). Found and fixed: variables in `ritsu.mcp.*` labels made RITSU reject the candidates ("variables are not expanded").
+- **Re-checked on a clean Docker host without RITSU (2026-12-07, #100, `acceptance.py --direct` over an SSH tunnel, single run, merged stack):** the image builds from `prepare-stack.sh` output (64.5 MB), `kasane-admin init` creates the Vault, both services are healthy and `/health` answers; the six checks pass, twice in a row (a second run is a new, independent proposal); `kasane-admin events` shows the proposal under actor `acceptance-a` and the corroboration under `acceptance-b`; the writer port is not reachable from another host (loopback only); a write without the identity header is refused (`write refused: missing X-Ritsu-Client header`); the read-only endpoint lists only `kasane_retrieve`. The stack, its volume, network and image were removed afterwards. This does not repeat the gateway part (registration, `no_allow`, client-supplied `X-Ritsu-*` ignored), which was checked on 2026-12-06 above.
 - **Not verified:** Claude Code (or another agent product) as the client; behaviour under load; the stack on the production RITSU host.
