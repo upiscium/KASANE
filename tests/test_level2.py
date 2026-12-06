@@ -13,6 +13,7 @@ from kasane.evaluation.caller_load import load_corpus
 from kasane.evaluation.level0 import _store_records
 from kasane.retrieval import Level1RetrievalService
 from kasane.retrieval.budget import BudgetAccountant
+from kasane.retrieval.excerpt import best_window
 from kasane.retrieval.fake_embeddings import DeterministicEmbeddingProvider
 from kasane.retrieval.fake_llm import ScriptedLLMProvider
 from kasane.retrieval.level2 import assemble_level2
@@ -978,3 +979,70 @@ def test_a_ceiling_keeps_every_cited_evidence_item(
     for fact in capsule["critical_facts"]:
         assert set(fact["knowledge_refs"]) <= refs
     validate_contract("context-capsule.schema.json", capsule)
+
+
+def test_the_librarian_sees_the_window_that_answers_not_the_first_hit(
+    tmp_path: Path,
+) -> None:
+    filler = "Background paragraph about layout and hosts. " * 30
+    answer = "The gateway returns 409 embedding_space_mismatch for a wrong space id."
+    records = [
+        {
+            "knowledge_ref": "vault://global/ops/gateway-notes",
+            "knowledge_type": "guidance",
+            "title": "Gateway notes",
+            "body": "The gateway lists spaces first. " + filler + answer + filler,
+            "tags": [],
+            "status": "canonical",
+        }
+    ]
+    repository = VaultRepository(tmp_path / "vault.db")
+    _store_records(repository, records)
+    service = Level1RetrievalService(repository)
+    stored = repository.list_knowledge()
+    service.level0.index.synchronize(stored)
+
+    retrieve = service._lexical_retriever({r.knowledge_ref: r for r in stored})
+    (candidate,) = retrieve("error for a wrong space id")
+
+    assert "409 embedding_space_mismatch" in candidate.excerpt
+    assert len(candidate.excerpt) <= service.librarian_config.excerpt_chars
+
+
+def test_the_capsule_evidence_is_the_text_the_librarian_was_shown(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [plan(), assess(), compose([claim("rotate every 90 days", ["e1"])])]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(request())
+
+    capsule = result.artifact
+    assert capsule["retrieval"]["level"] == 2
+    record = repository.get_knowledge(
+        next(k["uri"] for k in capsule["knowledge_refs"] if k["id"] == "knowledge-1")
+    )
+    shown = best_window(record.body, record.title, "TLS certificate rotation", 512)
+    assert capsule["evidence"][0]["excerpt"] == shown
+
+
+def test_a_longer_model_window_never_breaks_the_capsule_excerpt_bound(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    from kasane.retrieval.librarian import LibrarianConfig
+
+    provider = ScriptedLLMProvider(
+        [plan(), assess(), compose([claim("rotate every 90 days", ["e1"])])]
+    )
+    service = Level1RetrievalService(
+        repository,
+        llm_provider=provider,
+        librarian_config=LibrarianConfig(excerpt_chars=1500),
+        level2_policy="always",
+    )
+
+    result = service.retrieve(request())
+
+    capsule = result.artifact
+    validate_contract("context-capsule.schema.json", capsule)
+    assert all(len(e["excerpt"]) <= 512 for e in capsule["evidence"])
