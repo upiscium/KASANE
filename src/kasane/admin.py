@@ -41,6 +41,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "init":
             payload = _init(parser, args)
+        elif args.command == "web":
+            from kasane.admin_web import run_web
+
+            return run_web(
+                TrustService(
+                    VaultRepository(_require_vault(parser, args.vault)),
+                    TrustPolicyConfig(),
+                ),
+                host=args.host,
+                port=args.port,
+                allow_non_loopback=args.allow_non_loopback,
+                allowed_hosts=args.allowed_hosts,
+            )
         elif args.command == "librarian-log":
             payload, code = _librarian_log(args)
             _emit(payload, as_json=args.json)
@@ -73,6 +86,26 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("status", help="write gates, counts by status, queue size")
     sub.add_parser("queue", help="T2 items awaiting human approval")
+    web = sub.add_parser(
+        "web",
+        help="a web page for the approval queue (approve / reject); a token is "
+        "printed once at start; loopback only by default",
+    )
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=8765)
+    web.add_argument(
+        "--allow-non-loopback",
+        action="store_true",
+        help="listen on a non-loopback address (needs --allowed-host; put TLS in front)",
+    )
+    web.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        dest="allowed_hosts",
+        metavar="HOST[:PORT]",
+        help="Host header value the page answers for (repeatable)",
+    )
     log = sub.add_parser(
         "librarian-log",
         help="inspect the Level 2 run log: list, show, verify, prune",

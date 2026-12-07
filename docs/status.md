@@ -81,11 +81,11 @@ Each item of the Issue's decisions and work breakdown against the implementation
 | Demotion and archive rules | Done, **differs from the Issue text** | Issue: below canonical two unresolved failures archive. Implemented: a verified record is demoted to candidate after two failures and archived after a second failed trial (`docs/trust.md`); canonical behaves as specified (1 failure: revalidation requested, 2: deprecated) |
 | Human actions: Approve, Reject, audit and emergency stop; no Refine | Done | `kasane-admin approve / reject / events / freeze / unfreeze / block / quarantine / queue / reconcile`; no refine action exists |
 | Review queue shows every T2 candidate and nothing else | Done (CLI) | `kasane-admin queue` |
-| Web review UI | Not started (the Issue calls it a follow-up "once real candidates exist") | no Issue yet |
+| Web review UI | Done (#98): `kasane-admin web`, server-rendered, no JavaScript, token + CSRF + Host check, approve and reject only | `docs/trust.md` "Web page for the approval queue", `src/kasane/admin_web.py`, `tests/test_admin_web.py`. Not verified in a real browser (none available) |
 | #39 agent intake and signals | Done | `kasane_propose`, `kasane_corroborate`, `kasane_verify`, `kasane_report_outcome` |
 | #41 trust-labelled retrieval, `min_trust` | Done | `docs/trust.md` "Retrieval" |
 | #42 conditional retrieval | Done | `docs/conditions.md`, `kasane-admin conditions-audit` |
 | Default Vault data path under `KASANE_*` | Done | `KASANE_DATA_ROOT` (`src/kasane/vault/config.py`) |
 | Known weaknesses stated (declared identity, repetition is not correctness, shared model, prompt-injection persistence) | Done in docs; **not mitigated beyond what the Issue lists** | `docs/trust.md`; behind a gateway the actor can come from a gateway-set header (`--trusted-identity-header`), not verified against a real RITSU |
 
-Result: every item of #40 is implemented except the Web review UI, which the Issue defers; one rule (demotion below canonical) intentionally differs from the Issue's wording and is documented. Closing #40 is the owner's decision.
+Result: every item of #40 is implemented (the Web review UI since #98); one rule (demotion below canonical) intentionally differs from the Issue's wording and is documented. Closing #40 is the owner's decision.

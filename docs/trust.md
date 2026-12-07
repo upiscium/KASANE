@@ -88,6 +88,7 @@ All commands take `--vault` (or `KASANE_VAULT_PATH`) and `--json`.
 | `approve REF [--note]` | T2 → `canonical` (`PROMOTED`, `actor=operator`) |
 | `reject REF --reason` | T2 → `archived` (queue items only) |
 | `events [--actor] [--ref] [--since] [--limit]` | Audit the event log |
+| `web [--host] [--port] [--allow-non-loopback --allowed-host H]` | The approval queue as a web page (below) |
 | `reconcile` | Re-apply the policy everywhere; lists changed and skipped refs |
 | `freeze` / `unfreeze --reason` | Refuse / allow **all** agent writes |
 | `block` / `unblock WRITER --reason` | Refuse / allow one writer identity |
@@ -131,6 +132,32 @@ Notes on `move`:
 - The first `kasane-admin` run of this version migrates the Vault to schema
   v5, and older KASANE code refuses a v5 Vault. Update the checkout that the
   MCP clients run before using `move` on a shared Vault.
+
+## Web page for the approval queue (Issue #98)
+
+`kasane-admin web` serves the same queue as `kasane-admin queue` as a web page, with the same two actions as the CLI and nothing more.
+
+```sh
+kasane-admin web                       # http://127.0.0.1:8765/login
+kasane-admin web --port 9100
+```
+
+It prints a random token to the terminal **once** (standard error, never logged); open the printed address and enter it. The token is valid until the process stops.
+
+- **Shows:** every item `kasane-admin queue` shows (the same `TrustService.approval_queue()` call): reference, title, tier, revision, type, the counts of corroborations, independent verifications and successes, the full text, and the event history (who and when). Nothing else is listed.
+- **Does:** *Approve* (T2 to `canonical`, optional note) and *Reject* (archives; a reason is required). Both go through the same `TrustService` operator path as `kasane-admin approve` / `reject`, as actor `operator`, and leave the same events (`PROMOTED` / `ARCHIVED` with the same decision metadata). There is no Refine and no way to edit knowledge text (Issue #40). Like the CLI, approving and rejecting stay possible while agent writes are frozen or a writer is blocked; the page shows that state.
+- **Applies only to what was shown:** each form carries the revision that was rendered. If the record's content changed in the meantime (a new revision) the action is refused (`changed since it was shown`) and nothing is written; the check lives in `TrustService.approve/reject(expected_revision=...)` and runs on the same read that decides the transition. Signals that do not change the revision are covered by the transition itself: eligibility is re-evaluated at that moment, so a failure reported after the page was rendered makes the item ineligible and the approval is refused, while further positive signals do not stop it.
+
+Security model. Approving grants the top trust tier, so the page is built so that a web page cannot become a way around the approval rule:
+
+- It listens on loopback only. A non-loopback `--host` is refused unless `--allow-non-loopback` is given, and then `--allowed-host` (the Host name clients use) is required; put TLS in front, the page itself speaks plain HTTP.
+- It answers only for its own Host names (`127.0.0.1:PORT`, `localhost:PORT` by default): a request with another `Host` gets 421 (DNS rebinding).
+- The token is exchanged for an `HttpOnly`, `SameSite=Strict` session cookie (random id, held in memory, 8 hours, gone when the process stops); the token is compared in constant time; five wrong tokens lock the login for a minute.
+- Every POST needs the session's CSRF token, a form content type and a body of at most 64 KiB; a cross-origin `Origin` or a cross-site `Sec-Fetch-Site` is refused.
+- No JavaScript. The `Content-Security-Policy` is `default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`, with `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+- Everything that comes from the Vault (title, text, actors, reasons) is agent-authored and is HTML-escaped, never rendered as markup; the page labels the text as something to read, not to follow. Errors say what was refused, never paths or tracebacks.
+
+What it is not: not a multi-user system (one shared token, one operator identity), not an audit of who clicked (the event log says `operator`, as with the CLI), not a defence against someone who can read the terminal where the token was printed or the Vault file itself, and not meant to be exposed on a network without TLS and its own access control in front. Not verified with a real browser (none was available when it was written): the HTML was checked through HTTP clients and an automated test suite (`tests/test_admin_web.py`), including a real socket.
 
 ## What not to store
 
