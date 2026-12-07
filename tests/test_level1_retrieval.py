@@ -176,13 +176,20 @@ class CountingReranker:
         )
 
 
-def _service(repository, tmp_path, *, semantic=None, reranker=None):
+def _service(
+    repository, tmp_path, *, semantic=None, reranker=None, semantic_policy="admit"
+):
     from kasane import Level0RetrievalService
 
     level0 = Level0RetrievalService(
         repository, tmp_path / "lexical.db", clock=lambda: NOW
     )
-    return Level1RetrievalService(level0, semantic_service=semantic, reranker=reranker)
+    return Level1RetrievalService(
+        level0,
+        semantic_service=semantic,
+        reranker=reranker,
+        semantic_policy=semantic_policy,
+    )
 
 
 def test_fast_mode_has_level0_parity_and_zero_provider_calls(
@@ -781,9 +788,12 @@ def test_reorder_never_admits_a_record_the_lexical_stage_did_not_find(
     ):
         reranker = CountingReranker()
         service = _service(
-            repository, tmp_path, semantic=CountingSemantic(hits), reranker=reranker
+            repository,
+            tmp_path,
+            semantic=CountingSemantic(hits),
+            reranker=reranker,
+            semantic_policy=policy,
         )
-        service.semantic_policy = policy
 
         result = service.retrieve({**request("pivotword"), "mode": "thorough"})
 
@@ -838,6 +848,7 @@ def test_reorder_leaves_no_match_to_level_0_even_when_similarity_finds_something
             and not result.capsule["knowledge_refs"]
         )
     assert reranker.calls == 0  # the reranker is not even asked
+    assert semantic.calls == 0  # nor is the semantic pass started
 
 
 def test_reorder_keeps_the_strongest_lexical_candidate_visible(
@@ -889,9 +900,12 @@ def test_reorder_gives_the_reranker_the_task_with_the_query_but_admit_does_not(
 
     for policy in ("reorder", "admit"):
         service = _service(
-            repository, tmp_path, semantic=CountingSemantic(), reranker=Recording()
+            repository,
+            tmp_path,
+            semantic=CountingSemantic(),
+            reranker=Recording(),
+            semantic_policy=policy,
         )
-        service.semantic_policy = policy
         with_task = {
             **request("pivotword"),
             "mode": "thorough",

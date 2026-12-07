@@ -68,7 +68,7 @@ The #99 result (Level 1 worse than Level 0, no "no match") came from admitting s
 | Level 1, real provider, `thorough`, admit (#99) | 0.766 | 0.792 | 0.89 | 1,987 |
 | **Level 1, real provider, `thorough`, reorder** | **0.844** | **0.979** | **1.00** | **1,507** |
 
-- The two no-match tasks (t14, t15) stay no-match: 16 tasks ran Level 1, 2 were answered by Level 0.
+- The two no-match tasks (t14, t15) stay no-match: 16 tasks ran Level 1, 2 were answered by Level 0. In the JSON they carry `status: failed` (a truthful no-match *is* a failed capsule, `no_match_correct: true`, `fallback_reason: level1_no_lexical_candidates`) and their two small capsules are part of the mean bytes.
 - The gain over Level 0 is one task: the ambiguous t04 (retention 0.33 to 0.67); the other tasks keep Level 0's facts, in a different order for 8 of them. Without the task text in the rerank query the same run scored 0.781 / 0.917 / 1.00 / 1,487 (t01 lost its TLS record).
 - Mode `auto` ([`level1-real-reorder-auto-tsumgi-dual-notes-v1.json`](level1-real-reorder-auto-tsumgi-dual-notes-v1.json), a separate run without provider failures) gives the same numbers: retention 0.844, recall 0.979, no-match 1.00, 1,502 bytes; Level 1 ran for 6 tasks and Level 0 was enough for 12 (the 2 no-match tasks count among those answered by Level 0).
 - Level 0 stays the cheaper path (0.03 s against several seconds); `auto` reaches Level 1 only when Level 0 asks for it.

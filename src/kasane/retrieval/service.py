@@ -612,6 +612,10 @@ class Level0RetrievalService:
 
 
 LEVEL2_HITS_PER_QUERY = 6
+# Characters of the caller's task text added to the rerank query under the reorder
+# policy (cut by characters, not announced; a query longer than the provider's item
+# limit is an explicit provider failure and Level 1 falls back, never a silent cut).
+RERANK_TASK_CHARS = 400
 
 
 def _task_text(request: RetrievalRequest) -> str | None:
@@ -778,6 +782,14 @@ class Level1RetrievalService:
                 for hit in self.level0.index.search(request.query)
                 if hit.knowledge_ref in {r.knowledge_ref for r in eligible}
             ][:MAX_RERANK_CANDIDATES]
+            reorder = self.semantic_policy == "reorder"
+            if reorder and not lexical:
+                # Level 0 decides "no match": similarity adds nothing, so the
+                # semantic pass (index sync, provider calls) is not even started.
+                base = level0_result or self.level0.retrieve(request_value)
+                return self._retime(
+                    base, started, fallback_reason="level1_no_lexical_candidates"
+                )
             semantic_result = self.semantic_service.generate(
                 records,
                 request.query,
@@ -820,14 +832,7 @@ class Level1RetrievalService:
                 )
                 for hit in semantic_candidates
             ]
-            reorder = self.semantic_policy == "reorder"
             if reorder:
-                if not lexical_candidates:
-                    # Level 0 decides "no match": nothing is added by similarity.
-                    base = level0_result or self.level0.retrieve(request_value)
-                    return self._retime(
-                        base, started, fallback_reason="level1_no_lexical_candidates"
-                    )
                 # The semantic provider's score still informs the order of the
                 # lexical candidates it also found; it admits nothing new.
                 lexical_candidates = [
@@ -856,7 +861,7 @@ class Level1RetrievalService:
             if reorder and task_text:
                 # Level 0 ranks with the caller's task in view; a reorder that sees
                 # only the query would demote what the task made relevant (#103).
-                rerank_query = f"{request.query}\n{task_text[:400]}"
+                rerank_query = f"{request.query}\n{task_text[:RERANK_TASK_CHARS]}"
             ordered = self.reranker.rerank(rerank_query, candidates)
             ordered_refs = self._validated_rerank_output(ordered, set(refs))
             # Omission is safe and deterministic; unknown or malformed output

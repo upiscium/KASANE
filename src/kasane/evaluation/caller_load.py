@@ -292,8 +292,9 @@ def level_retriever(
     level1 = Level1RetrievalService(
         repository,
         semantic_index_path=workspace / "semantic.db",
-        # Real providers: similarity of unrelated text is positive, so Level 1
-        # reorders the lexical candidates only (#103); the fakes keep "admit".
+        # An explicit provider pair (the real endpoints from the command line):
+        # similarity of unrelated text is positive, so Level 1 reorders the lexical
+        # candidates only (#103). Without one the deterministic fakes keep "admit".
         semantic_policy=semantic_policy or ("reorder" if providers else "admit"),
         embedding_provider=providers[0]
         if providers
