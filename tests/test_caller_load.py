@@ -309,3 +309,25 @@ def test_the_semantic_policy_actually_reaches_the_service(
     )
 
     assert seen["policy"] == expected
+
+
+def test_a_claim_whose_evidence_excerpt_was_omitted_is_not_flagged_for_drift() -> None:
+    cap = capsule(
+        critical_facts=[
+            {
+                "id": "l2-1",
+                "statement": "Keep 30 days",
+                "evidence_refs": ["evidence-1"],
+                "knowledge_refs": ["knowledge-1"],
+            }
+        ],
+        evidence=[
+            {
+                "id": "evidence-1",
+                "knowledge_ref": "knowledge-1",
+                "provenance": {"source_type": "repository", "handle": "h"},
+            }
+        ],
+    )
+
+    assert claim_drift(cap) == (1, 0)  # counted, but nothing to check it against

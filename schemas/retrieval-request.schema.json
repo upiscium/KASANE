@@ -81,6 +81,11 @@
       "enum": ["T0", "T1", "T2", "T3"],
       "default": "T1"
     },
+    "evidence_detail": {
+      "description": "How much of the evidence a Level 2 capsule carries. excerpt (default): every evidence item has its excerpt. reference: evidence that a model-written claim cites has no excerpt (the claim carries the fact; fetch the record by its knowledge reference and revision for the source text); uncited evidence and evidence in a conflict keep theirs. A smaller capsule, but the caller cannot check a claim against text inside the capsule. Levels 0 and 1 have no claims and ignore it.",
+      "enum": ["excerpt", "reference"],
+      "default": "excerpt"
+    },
     "budget": {
       "type": "object",
       "additionalProperties": false,

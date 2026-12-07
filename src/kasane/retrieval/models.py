@@ -34,6 +34,11 @@ class RetrievalRequest:
     # Structured caller situation facts matched against applies_when /
     # counterconditions (docs/conditions.md); never used for ranking.
     context: dict[str, Any] = field(default_factory=dict)
+    # "excerpt" (default): every evidence item carries its excerpt.  "reference":
+    # a Level 2 capsule omits the excerpt of evidence that a model-written claim
+    # cites (the claim carries the fact; fetch the record by ref and revision for
+    # the source text).  Levels 0 and 1 have no claims and are unaffected (#106).
+    evidence_detail: str = "excerpt"
 
 
 @dataclass(frozen=True)

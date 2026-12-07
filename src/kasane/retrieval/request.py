@@ -33,6 +33,7 @@ def parse_retrieval_request(value: Mapping[str, Any]) -> RetrievalRequest:
             "budget",
             "min_trust",
             "context",
+            "evidence_detail",
         },
     )
     if value["schema_version"] != "0.1":
@@ -82,6 +83,9 @@ def parse_retrieval_request(value: Mapping[str, Any]) -> RetrievalRequest:
     min_trust = value.get("min_trust", "T1")
     if not isinstance(min_trust, str) or min_trust not in TRUST_TIERS:
         raise ValueError("min_trust must be one of T0, T1, T2, T3")
+    evidence_detail = value.get("evidence_detail", "excerpt")
+    if evidence_detail not in ("excerpt", "reference"):
+        raise ValueError("evidence_detail must be 'excerpt' or 'reference'")
     return RetrievalRequest(
         query=query,
         scope=tuple(scope),
@@ -91,6 +95,7 @@ def parse_retrieval_request(value: Mapping[str, Any]) -> RetrievalRequest:
         task=task,
         min_trust=TRUST_TIERS[min_trust],
         context=_parse_context(value["context"]) if "context" in value else {},
+        evidence_detail=evidence_detail,
     )
 
 
