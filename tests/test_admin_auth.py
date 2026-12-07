@@ -49,6 +49,21 @@ def test_a_password_verifies_only_with_the_right_user_and_password() -> None:
     assert not verify(credentials, "", "")
 
 
+def test_a_longer_input_never_authenticates_as_its_256_character_prefix() -> None:
+    longest = ("abcdefgh" * 32)[:256]
+    credentials = make_credentials("operator", longest, params=FAST)
+
+    assert verify(credentials, "operator", longest)
+    assert not verify(credentials, "operator", longest + "x")
+    assert not verify(credentials, "operator", longest + "x" * 10_000)
+
+
+def test_scrypt_parameters_that_need_too_much_memory_are_refused() -> None:
+    with pytest.raises(CredentialsError, match="too much memory"):
+        ScryptParams(n=2**20, r=16, p=1).validate()
+    ScryptParams(n=2**15, r=8, p=1).validate()
+
+
 def test_the_hash_is_salted_and_never_contains_the_password() -> None:
     one = make_credentials("operator", PASSWORD, params=FAST)
     two = make_credentials("operator", PASSWORD, params=FAST)

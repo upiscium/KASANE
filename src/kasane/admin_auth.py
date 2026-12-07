@@ -60,6 +60,12 @@ class ScryptParams:
         )
         if not (n_ok and 1 <= self.r <= 16 and 1 <= self.p <= 4):
             raise CredentialsError("the scrypt parameters in the file are not valid")
+        if 128 * self.r * (self.n + self.p) > _MAXMEM:
+            # hashlib.scrypt would refuse these at the first sign-in (a 500): refuse
+            # the file at load time instead, with a message.
+            raise CredentialsError(
+                "the scrypt parameters in the file need too much memory"
+            )
 
 
 @dataclass(frozen=True)
@@ -120,6 +126,9 @@ def make_credentials(
 def verify(credentials: Credentials, username: str, password: str) -> bool:
     """True only for the right user name AND the right password (constant time)."""
 
+    # A longer input is never a valid password (new ones are capped): it is hashed
+    # as its prefix only to cost the same, and refused: it must not authenticate as
+    # that prefix.
     derived = _derive(
         password[:MAX_PASSWORD_CHARS], credentials.salt, credentials.params
     )
@@ -127,7 +136,8 @@ def verify(credentials: Credentials, username: str, password: str) -> bool:
     same_user = hmac.compare_digest(
         username.encode("utf-8"), credentials.username.encode("utf-8")
     )
-    return bool(same_key & same_user)  # both are always evaluated
+    within_cap = len(password) <= MAX_PASSWORD_CHARS
+    return bool(same_key & same_user & within_cap)  # every part is always evaluated
 
 
 def _encode(credentials: Credentials) -> str:

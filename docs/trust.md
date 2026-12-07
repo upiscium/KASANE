@@ -141,10 +141,10 @@ Notes on `move`:
 kasane-admin web-password                  # asks for a password twice; sets or changes the login
 printf '%s\n' "$PASSWORD" | kasane-admin web-password   # or one line from stdin (never from argv)
 kasane-admin web                           # http://127.0.0.1:8765/login
-kasane-admin web --port 9100 --session-hours 72
+kasane-admin web --port 9100 --session-hours 72   # a non-default port and a 72-hour session (default: 24)
 ```
 
-- **The login** is one account (default user name `operator`; `--user` chooses another). It is stored as a salted `scrypt` hash (N=2^15, r=8, p=1, 16-byte salt, 32-byte key; the parameters are in the file) in `vault.admin-web.json` beside the Vault (`--credentials PATH` elsewhere), written atomically with mode 0600. The password has at least 12 and at most 256 characters and may not be the user name or one repeated character; it is never taken from the command line, never printed and never logged. There is **no first-visit setup page and no default password**: the page refuses to start without the login file, or with one that other users can read, and says how to create it. Change the password by running `kasane-admin web-password` again, then restart the page (it reads the file at start, and sessions end with the process).
+- **The login** is one account (default user name `operator`; `--user` chooses another). `web-password` takes the first line of stdin with its line ending removed (so a password cannot end in a newline); on a terminal it asks twice. It is stored as a salted `scrypt` hash (N=2^15, r=8, p=1, 16-byte salt, 32-byte key; the parameters are in the file) in `vault.admin-web.json` beside the Vault (`--credentials PATH` elsewhere), written atomically with mode 0600. The password has at least 12 and at most 256 characters and may not be the user name or one repeated character; it is never taken from the command line, never printed and never logged. There is **no first-visit setup page and no default password**: the page refuses to start without the login file, or with one that other users can read, and says how to create it. Change the password by running `kasane-admin web-password` again, then restart the page (it reads the file at start, and sessions end with the process).
 - **Signing in:** a form with a one-use form token (a signed value tied to a short-lived cookie, so another site cannot sign anyone in), the user name and the password. A wrong user name and a wrong password get the same answer and cost the same time (the hash is always computed). The session is an `HttpOnly`, `SameSite=Strict` cookie (`Secure` over HTTPS or with `--cookie-secure`), a random id held in memory, **24 hours** by default (`--session-hours`), ended by *Sign out* or by a restart.
 - **Throttle:** after 5 failed sign-ins from one client address within 5 minutes that address is refused (429, `Retry-After`) until its oldest failure ages out, even with the right password; a success forgives that address. The limit is per address, so a stranger cannot lock the operator out from elsewhere.
 - **Shows:** every item `kasane-admin queue` shows (the same `TrustService.approval_queue()` call): reference, title, tier, revision, type, the counts of corroborations, independent verifications and successes, the full text, and the event history (who and when). Nothing else is listed.
@@ -160,7 +160,7 @@ kasane-admin web --port 9100 --session-hours 72
   docker compose --profile review up -d kasane-review   # only this service; http://${KASANE_REVIEW_BIND}:${KASANE_REVIEW_PORT}/login
   ```
 
-  `.env` sets the host address it is published on (`KASANE_REVIEW_BIND`, loopback by default; put the address of the interface you want), the port (`KASANE_REVIEW_PORT`, 18200) and the Host name(s) your browser uses (`KASANE_REVIEW_HOST`, comma separated; any other `Host` is refused with 421). Without a login the container exits and restarts until one exists.
+  The Vault is the one in the same volume (`/data/vault.db`): start the stack or run `kasane-admin init` first (`docs/ritsu.md`); `web-password` only writes the login file beside it and the page opens the existing Vault. `.env` sets the host address it is published on (`KASANE_REVIEW_BIND`, loopback by default; put the address of the interface you want), the port (`KASANE_REVIEW_PORT`, 18200) and the Host name(s) your browser uses (`KASANE_REVIEW_HOST`, comma separated; any other `Host` is refused with 421). Without a login the container exits and restarts until one exists.
 - **systemd** (an example, not tested here):
 
   ```ini
@@ -175,7 +175,7 @@ kasane-admin web --port 9100 --session-hours 72
   ```
 
   On NixOS the same as `systemd.services.kasane-review` with `serviceConfig.ExecStart`, `User`, `StateDirectory = "kasane"` and `Restart = "on-failure"`.
-- **Behind a TLS reverse proxy** (recommended as soon as it leaves the machine): listen on the address the proxy reaches, pass `--allow-non-loopback --allowed-host <the name clients use>`, add `--cookie-secure`, and trust the proxy's `X-Forwarded-For` with `--forwarded-allow-ips <proxy address>` so the throttle sees the real client (otherwise every client looks like the proxy and shares one allowance). The proxy must pass the `Host` header through.
+- **Behind a TLS reverse proxy** (recommended as soon as it leaves the machine): listen on the address the proxy reaches, pass `--allow-non-loopback --allowed-host <the name clients use>`, add `--cookie-secure`, and trust the proxy's `X-Forwarded-For` with `--forwarded-allow-ips <proxy address>` so the throttle sees the real client (otherwise every client looks like the proxy and shares one allowance). The proxy must pass the `Host` header through. `X-Forwarded-For` from any other address is ignored, so the throttle keys on the real peer address; a client that can reach the page directly as well as through the proxy is throttled by its own address in each path.
 
 ### Security model
 
