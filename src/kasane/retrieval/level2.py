@@ -123,7 +123,11 @@ MISSING_NOTE_CHARS = 200
 
 
 def shorten(text: str, limit: int) -> str:
-    """At most ``limit`` characters, cut at a word boundary, ``…`` when cut."""
+    """At most ``limit`` characters, cut at a word boundary, ``…`` when cut.
+
+    Whitespace is normalised first; an empty (or blank) input gives ``""`` (the
+    callers never pass one: handles are validated to be non-empty upstream).
+    """
 
     text = " ".join(text.split())
     if len(text) <= limit:
