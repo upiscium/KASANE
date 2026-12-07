@@ -12,6 +12,7 @@ from .policy import (
 )
 from .service import (
     AgentContext,
+    ChangedSinceShownError,
     DuplicateKnowledgeError,
     MovePlan,
     QuarantinePlan,
@@ -25,6 +26,7 @@ __all__ = [
     "OPERATOR_ACTOR",
     "POLICY_ACTOR",
     "AgentContext",
+    "ChangedSinceShownError",
     "DuplicateKnowledgeError",
     "MovePlan",
     "Participant",

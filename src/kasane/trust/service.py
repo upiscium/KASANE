@@ -54,6 +54,10 @@ class TrustRejectedError(ValueError):
     """A write was refused; the Vault is unchanged."""
 
 
+class ChangedSinceShownError(TrustRejectedError):
+    """The record is no longer the revision the operator was shown; nothing changed."""
+
+
 class DuplicateKnowledgeError(TrustRejectedError):
     """A proposal nearly duplicates live knowledge; corroborate that instead."""
 
@@ -327,14 +331,31 @@ class TrustService:
 
     # Human operations (approval queue) --------------------------------
 
-    def approve(self, knowledge_ref: str, *, note: str | None = None) -> TrustResult:
+    def approve(
+        self,
+        knowledge_ref: str,
+        *,
+        note: str | None = None,
+        expected_revision: int | None = None,
+    ) -> TrustResult:
+        """T2 to canonical.  ``expected_revision`` (a reviewer who read a revision)
+        makes the approval apply only to that revision: a record that changed
+        since is refused with :class:`ChangedSinceShownError`."""
+
         with _refusing():
-            return self._approve_unchecked(knowledge_ref, note=note)
+            return self._approve_unchecked(
+                knowledge_ref, note=note, expected_revision=expected_revision
+            )
 
     def _approve_unchecked(
-        self, knowledge_ref: str, *, note: str | None = None
+        self,
+        knowledge_ref: str,
+        *,
+        note: str | None = None,
+        expected_revision: int | None = None,
     ) -> TrustResult:
         current = self.assess(knowledge_ref)
+        _require_shown_revision(current, expected_revision)
         if not current.assessment.approval_eligible:
             raise TrustRejectedError(
                 f"{knowledge_ref} is not approval-eligible (T2 required)"
@@ -344,16 +365,31 @@ class TrustService:
         )
         return self.assess(knowledge_ref)
 
-    def reject(self, knowledge_ref: str, *, reason: str) -> TrustResult:
+    def reject(
+        self,
+        knowledge_ref: str,
+        *,
+        reason: str,
+        expected_revision: int | None = None,
+    ) -> TrustResult:
         with _refusing():
-            return self._reject_unchecked(knowledge_ref, reason=reason)
+            return self._reject_unchecked(
+                knowledge_ref, reason=reason, expected_revision=expected_revision
+            )
 
-    def _reject_unchecked(self, knowledge_ref: str, *, reason: str) -> TrustResult:
+    def _reject_unchecked(
+        self,
+        knowledge_ref: str,
+        *,
+        reason: str,
+        expected_revision: int | None = None,
+    ) -> TrustResult:
         """Decline a T2 item in the approval queue. Not an emergency tool."""
 
         if not reason.strip():
             raise TrustRejectedError("reject requires a reason")
         current = self.assess(knowledge_ref)
+        _require_shown_revision(current, expected_revision)
         if not current.assessment.approval_eligible:
             raise TrustRejectedError(
                 f"{knowledge_ref} is not in the approval queue (T2 required); "
@@ -782,6 +818,14 @@ def _require_aware_timestamp(value: str) -> None:
         raise TrustRejectedError(f"stale_after is not ISO 8601: {value}") from error
     if parsed.tzinfo is None:
         raise TrustRejectedError("stale_after must include a timezone")
+
+
+def _require_shown_revision(current: TrustResult, expected: int | None) -> None:
+    if expected is not None and current.record.revision != expected:
+        raise ChangedSinceShownError(
+            f"{current.record.knowledge_ref} changed since it was shown "
+            f"(revision {expected}, now {current.record.revision}); reload and review it again"
+        )
 
 
 @contextmanager
