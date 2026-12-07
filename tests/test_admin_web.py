@@ -1175,3 +1175,68 @@ def test_a_browser_following_the_declared_referrer_policy_can_sign_in(
         assert signed_in.status_code == 303
 
     run_client(make_app(service), scenario)
+
+
+# -- dark theme (#118) ------------------------------------------------------------
+def _luminance(hex_colour: str) -> float:
+    digits = hex_colour.lstrip("#")
+    channels = [int(digits[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    linear = [
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(first: str, second: str) -> float:
+    lighter, darker = sorted((_luminance(first), _luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+DECLARED_PAIRS = [
+    ("text", "bg"),
+    ("text", "panel"),
+    ("muted", "bg"),
+    ("muted", "panel"),
+    ("text", "pre"),
+    ("text", "input-bg"),
+    ("ok-text", "ok-bg"),
+    ("err-text", "err-bg"),
+    ("warn-text", "warn-bg"),
+    ("btn-text", "approve"),
+    ("btn-text", "reject"),
+]
+
+
+def test_the_stylesheet_is_dark_and_every_declared_pair_is_readable() -> None:
+    declared = dict(re.findall(r"--([a-z-]+):\s*(#[0-9a-fA-F]{6})", admin_web.STYLE))
+
+    assert "color-scheme: dark" in admin_web.STYLE  # dark controls and scrollbars
+    assert _luminance(declared["bg"]) < 0.05 and _luminance(declared["panel"]) < 0.05
+    for foreground, background in DECLARED_PAIRS:
+        ratio = _contrast(declared[foreground], declared[background])
+        assert ratio >= 4.5, (foreground, background, round(ratio, 2))
+
+
+def test_no_light_colours_are_left_outside_the_variables() -> None:
+    body = admin_web.STYLE.split("}", 1)[1]  # after the :root block that declares them
+
+    assert not re.findall(
+        r"#[0-9a-fA-F]{3,6}\b", body
+    )  # every colour goes through a variable
+
+
+def test_every_page_declares_the_dark_colour_scheme(
+    service: TrustService, tmp_path: Path
+) -> None:
+    app = make_app(service)
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        login = await client.get("/login")
+        assert '<meta name="color-scheme" content="dark">' in login.text
+        css = await client.get("/style.css")
+        assert css.status_code == 200 and "color-scheme: dark" in css.text
+        # still no script and the same strict policy
+        assert "<script" not in login.text.lower()
+        assert "style-src 'self'" in login.headers["content-security-policy"]
+
+    run_client(app, scenario)

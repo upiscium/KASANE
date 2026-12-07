@@ -100,18 +100,29 @@ SECURITY_HEADERS = {
 }
 
 STYLE = """
-body { font: 15px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 1.5rem auto; padding: 0 1rem; color: #1b1b1b; background: #fafafa; }
+:root {
+  color-scheme: dark;
+  --bg: #12151a; --panel: #1a1f26; --pre: #0e1115; --input-bg: #0e1115;
+  --border: #3b4350; --text: #e4e8ee; --muted: #a9b2bf;
+  --ok-bg: #12301f; --ok-border: #2e7a4a; --ok-text: #d3f0de;
+  --err-bg: #3b171a; --err-border: #9a444a; --err-text: #ffdcdd;
+  --warn-bg: #37300f; --warn-border: #85732a; --warn-text: #f5e8a8;
+  --approve: #2a7d45; --reject: #b3272d; --btn-text: #ffffff;
+}
+body { font: 15px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 1.5rem auto; padding: 0 1rem; color: var(--text); background: var(--bg); }
 h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin: 0 0 .3rem; }
-.item { background: #fff; border: 1px solid #c9c9c9; border-radius: 6px; padding: 1rem; margin: 1rem 0; }
-.meta, .banner { color: #444; } .banner { background: #fff4d6; border: 1px solid #e0c36b; padding: .5rem .8rem; border-radius: 6px; }
-.flash-ok { background: #e3f5e1; border: 1px solid #8fc28a; padding: .5rem .8rem; border-radius: 6px; }
-.flash-error { background: #fde4e4; border: 1px solid #d99; padding: .5rem .8rem; border-radius: 6px; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f3f3f3; padding: .6rem; border-radius: 4px; max-height: 24rem; overflow: auto; }
-table { border-collapse: collapse; font-size: .9rem; } td, th { border-bottom: 1px solid #ddd; padding: .15rem .6rem; text-align: left; }
+.item { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 1rem; margin: 1rem 0; }
+.meta { color: var(--muted); }
+.banner { color: var(--warn-text); background: var(--warn-bg); border: 1px solid var(--warn-border); padding: .5rem .8rem; border-radius: 6px; }
+.flash-ok { color: var(--ok-text); background: var(--ok-bg); border: 1px solid var(--ok-border); padding: .5rem .8rem; border-radius: 6px; }
+.flash-error { color: var(--err-text); background: var(--err-bg); border: 1px solid var(--err-border); padding: .5rem .8rem; border-radius: 6px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--pre); color: var(--text); padding: .6rem; border-radius: 4px; max-height: 24rem; overflow: auto; }
+table { border-collapse: collapse; font-size: .9rem; } td, th { border-bottom: 1px solid var(--border); padding: .15rem .6rem; text-align: left; }
 form { display: inline-block; margin: .4rem .6rem .2rem 0; vertical-align: top; }
-button { font: inherit; padding: .35rem .9rem; } .approve { background: #2e7d32; color: #fff; border: 0; border-radius: 4px; }
-.reject { background: #b71c1c; color: #fff; border: 0; border-radius: 4px; }
-textarea, input[type=text], input[type=password] { font: inherit; width: 22rem; max-width: 100%; }
+button { font: inherit; padding: .35rem .9rem; } .approve { background: var(--approve); color: var(--btn-text); border: 0; border-radius: 4px; }
+.reject { background: var(--reject); color: var(--btn-text); border: 0; border-radius: 4px; }
+textarea, input[type=text], input[type=password] { font: inherit; width: 22rem; max-width: 100%; color: var(--text); background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px; padding: .3rem .5rem; }
+code { color: var(--text); }
 """
 
 
@@ -332,6 +343,7 @@ def build_web_app(
             '<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f"<title>{esc(title)}</title>"
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<meta name="color-scheme" content="dark">'
             '<link rel="stylesheet" href="/style.css"></head><body>'
             f"{body}</body></html>"
         )
