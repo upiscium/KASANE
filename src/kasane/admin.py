@@ -8,6 +8,7 @@ docs/trust.md and Issue #40.
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import sqlite3
@@ -18,6 +19,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from kasane.admin_auth import (
+    DEFAULT_USER,
+    default_credentials_path,
+    make_credentials,
+    write_credentials,
+)
 from kasane.conditions import InvalidConditionError, validate_conditions
 from kasane.retrieval.librarian_log import LibrarianLog, default_log_path
 from kasane.trust import (
@@ -53,7 +60,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 port=args.port,
                 allow_non_loopback=args.allow_non_loopback,
                 allowed_hosts=args.allowed_hosts,
+                credentials_path=args.credentials,
+                session_hours=args.session_hours,
+                cookie_secure=args.cookie_secure,
+                forwarded_allow_ips=args.forwarded_allow_ips,
             )
+        elif args.command == "web-password":
+            payload = _web_password(parser, args)
         elif args.command == "librarian-log":
             payload, code = _librarian_log(args)
             _emit(payload, as_json=args.json)
@@ -86,10 +99,46 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("status", help="write gates, counts by status, queue size")
     sub.add_parser("queue", help="T2 items awaiting human approval")
+    web_password = sub.add_parser(
+        "web-password",
+        help="set or change the login of the approval web page (reads the password "
+        "from the terminal, or one line from stdin; never from the command line)",
+    )
+    web_password.add_argument(
+        "--user", default=DEFAULT_USER, help=f"user name (default: {DEFAULT_USER})"
+    )
+    web_password.add_argument(
+        "--credentials",
+        metavar="PATH",
+        help="login file (default: beside the Vault, vault.admin-web.json)",
+    )
     web = sub.add_parser(
         "web",
-        help="a web page for the approval queue (approve / reject); a token is "
-        "printed once at start; loopback only by default",
+        help="a web page for the approval queue (approve / reject), meant to run "
+        "as a standing service; sign in with the login set by web-password; "
+        "loopback only by default",
+    )
+    web.add_argument(
+        "--credentials",
+        metavar="PATH",
+        help="login file (default: beside the Vault, vault.admin-web.json)",
+    )
+    web.add_argument(
+        "--session-hours",
+        type=float,
+        default=24.0,
+        help="how long a sign-in lasts (default: 24)",
+    )
+    web.add_argument(
+        "--cookie-secure",
+        action="store_true",
+        help="mark the session cookie Secure (use behind a TLS reverse proxy)",
+    )
+    web.add_argument(
+        "--forwarded-allow-ips",
+        metavar="IPS",
+        help="trust X-Forwarded-For from these proxy addresses (comma separated) so "
+        "the sign-in throttle sees the real client address",
     )
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8765)
@@ -104,7 +153,8 @@ def _parser() -> argparse.ArgumentParser:
         default=[],
         dest="allowed_hosts",
         metavar="HOST[:PORT]",
-        help="Host header value the page answers for (repeatable)",
+        help="Host header value the page answers for (repeatable; comma separated "
+        "values are accepted)",
     )
     log = sub.add_parser(
         "librarian-log",
@@ -229,6 +279,34 @@ def _dispatch(service: TrustService, args: argparse.Namespace) -> Any:
             args.source, args.target, reason=args.reason, apply=args.yes
         ).summary()
     raise AssertionError(command)  # pragma: no cover - argparse restricts choices
+
+
+def _read_new_password() -> str:
+    """The password from the terminal (asked twice) or one line of stdin.
+
+    Never from ``argv`` (it would sit in the process list and the shell history).
+    """
+
+    if sys.stdin.isatty():
+        first = getpass.getpass("New password: ")
+        if first != getpass.getpass("Repeat the password: "):
+            raise ValueError("the two entries differ; nothing was changed")
+        return first
+    return sys.stdin.readline().rstrip("\r\n")
+
+
+def _web_password(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> dict[str, Any]:
+    path = (
+        Path(args.credentials).expanduser()
+        if args.credentials
+        else default_credentials_path(_require_vault(parser, args.vault))
+    )
+    replaced = path.exists()
+    credentials = make_credentials(args.user, _read_new_password())
+    write_credentials(path, credentials)
+    return {"credentials": str(path), "user": args.user, "replaced": replaced}
 
 
 def _init(parser: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str, Any]:

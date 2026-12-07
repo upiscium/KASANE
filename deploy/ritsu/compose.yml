@@ -89,5 +89,41 @@ services:
       ritsu.mcp.upstream: "http://127.0.0.1:18101/mcp"
       ritsu.mcp.identity: "header"
 
+  # The approval page for the human top tier (`kasane-admin web`, Issues #98 and #114),
+  # a standing service with a user name and password login. NOT an MCP upstream: it carries
+  # no registration labels for RITSU and is not meant to be reached through the gateway.
+  # Create the login BEFORE the first start (the page refuses to start without one):
+  #   docker compose --profile review run --rm kasane-review kasane-admin web-password
+  # then `docker compose --profile review up -d kasane-review` (without the service name
+  # the other, profile-less services of this stack start too). Publish it only where you want it
+  # (KASANE_REVIEW_BIND, loopback by default) and put TLS in front if it leaves the host.
+  kasane-review:
+    profiles: ["review"]
+    build: .
+    image: kasane-mcp:local
+    command:
+      - kasane-admin
+      - web
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --allow-non-loopback
+      - --allowed-host
+      - 127.0.0.1:8000
+      - --allowed-host
+      - ${KASANE_REVIEW_HOST:-127.0.0.1:18200}
+    ports:
+      - "${KASANE_REVIEW_BIND:-127.0.0.1}:${KASANE_REVIEW_PORT:-18200}:8000"
+    volumes:
+      - kasane-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/login')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
 volumes:
   kasane-data:

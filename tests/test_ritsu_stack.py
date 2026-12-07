@@ -292,3 +292,92 @@ def test_the_writer_actor_is_not_configurable_anywhere_in_the_stack() -> None:
         for name in ("KASANE_ACTOR", "KASANE_SESSION", "KASANE_WRITER_ACTOR"):
             assert name not in text
     assert "--actor" not in compose and "--session" not in compose
+
+
+# -- the approval page as a standing service (#114) ------------------------------
+def test_the_review_page_is_an_opt_in_service_that_is_not_an_mcp_upstream(
+    stack: Path,
+) -> None:
+    default = compose_config(stack)
+    review = compose_config(stack, "review")
+
+    assert "kasane-review" not in default["services"]
+    assert violations(review, stack) == []  # RITSU's compose rules still hold
+    service = review["services"]["kasane-review"]
+    # No registration labels: RITSU must not try to publish it as an MCP server.
+    assert not [key for key in service.get("labels", {}) if key.startswith("ritsu.")]
+    port = service["ports"][0]
+    assert (port["host_ip"], port["published"], port["target"]) == (
+        "127.0.0.1",
+        "18200",
+        8000,
+    )
+    assert [volume["source"] for volume in service["volumes"]] == ["kasane-data"]
+    assert service["restart"] == "unless-stopped"
+    command = service["command"]
+    assert command[:2] == ["kasane-admin", "web"]
+    hosts = [
+        command[i + 1] for i, word in enumerate(command) if word == "--allowed-host"
+    ]
+    assert hosts == [
+        "127.0.0.1:8000",
+        "127.0.0.1:18200",
+    ]  # the health check and the page
+    assert "--token" not in command and "KASANE_REVIEW_PASSWORD" not in str(service)
+
+
+def test_the_review_page_address_and_host_names_come_from_the_env_file(
+    stack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (stack / ".env").write_text(
+        "KASANE_REVIEW_BIND=192.0.2.10\n"
+        "KASANE_REVIEW_PORT=19000\n"
+        "KASANE_REVIEW_HOST=review.example:8443,192.0.2.10:19000\n"
+    )
+
+    service = compose_config(stack, "review")["services"]["kasane-review"]
+
+    assert service["ports"][0]["host_ip"] == "192.0.2.10"
+    assert service["ports"][0]["published"] == "19000"
+    assert "review.example:8443,192.0.2.10:19000" in service["command"]
+
+
+def test_the_review_command_is_accepted_by_the_real_cli_and_needs_a_login(
+    stack: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import uvicorn
+
+    from kasane.admin import main as admin_main
+    from kasane.admin_auth import (
+        ScryptParams,
+        default_credentials_path,
+        make_credentials,
+        write_credentials,
+    )
+    from kasane.vault.repository import VaultRepository
+
+    (stack / ".env").write_text("KASANE_REVIEW_HOST=review.example:8443\n")
+    command = compose_config(stack, "review")["services"]["kasane-review"]["command"]
+    vault = tmp_path / "vault.db"
+    VaultRepository(vault)
+    started: list[dict[str, Any]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: started.append(kw))
+
+    # Without a login the page refuses to start and says how to create one.
+    with pytest.raises(SystemExit) as exit_info:
+        admin_main(["--vault", str(vault), *command[1:]])
+    assert exit_info.value.code == 1
+    assert "web-password" in capsys.readouterr().err
+    assert started == []
+
+    write_credentials(
+        default_credentials_path(vault),
+        make_credentials(
+            "operator", "a long enough password", params=ScryptParams(2**4)
+        ),
+    )
+    assert admin_main(["--vault", str(vault), *command[1:]]) == 0
+    assert started[0]["host"] == "0.0.0.0" and started[0]["port"] == 8000

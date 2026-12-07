@@ -133,31 +133,63 @@ Notes on `move`:
   v5, and older KASANE code refuses a v5 Vault. Update the checkout that the
   MCP clients run before using `move` on a shared Vault.
 
-## Web page for the approval queue (Issue #98)
+## Web page for the approval queue (Issues #98 and #114)
 
-`kasane-admin web` serves the same queue as `kasane-admin queue` as a web page, with the same two actions as the CLI and nothing more.
+`kasane-admin web` serves the same queue as `kasane-admin queue` as a web page, with the same two actions as the CLI and nothing more. It is meant to **run all the time** (owner decision, Issue #114: the effort of starting it for every approval outweighs the security a one-time token buys) and is protected by a user name and a password.
 
 ```sh
-kasane-admin web                       # http://127.0.0.1:8765/login
-kasane-admin web --port 9100
+kasane-admin web-password                  # asks for a password twice; sets or changes the login
+printf '%s\n' "$PASSWORD" | kasane-admin web-password   # or one line from stdin (never from argv)
+kasane-admin web                           # http://127.0.0.1:8765/login
+kasane-admin web --port 9100 --session-hours 72   # a non-default port and a 72-hour session (default: 24)
 ```
 
-It prints a random token to the terminal **once** (standard error, never logged); open the printed address and enter it. The token is valid until the process stops.
-
+- **The login** is one account (default user name `operator`; `--user` chooses another). `web-password` takes the first line of stdin with its line ending removed (so a password cannot end in a newline); on a terminal it asks twice. It is stored as a salted `scrypt` hash (N=2^15, r=8, p=1, 16-byte salt, 32-byte key; the parameters are in the file) in `vault.admin-web.json` beside the Vault (`--credentials PATH` elsewhere), written atomically with mode 0600. The password has at least 12 and at most 256 characters and may not be the user name or one repeated character; it is never taken from the command line, never printed and never logged. There is **no first-visit setup page and no default password**: the page refuses to start without the login file, or with one that other users can read, and says how to create it. Change the password by running `kasane-admin web-password` again, then restart the page (it reads the file at start, and sessions end with the process).
+- **Signing in:** a form with a one-use form token (a signed value tied to a short-lived cookie, so another site cannot sign anyone in), the user name and the password. A wrong user name and a wrong password get the same answer and cost the same time (the hash is always computed). The session is an `HttpOnly`, `SameSite=Strict` cookie (`Secure` over HTTPS or with `--cookie-secure`), a random id held in memory, **24 hours** by default (`--session-hours`), ended by *Sign out* or by a restart.
+- **Throttle:** after 5 failed sign-ins from one client address within 5 minutes that address is refused (429, `Retry-After`) until its oldest failure ages out, even with the right password; a success forgives that address. The limit is per address, so a stranger cannot lock the operator out from elsewhere.
 - **Shows:** every item `kasane-admin queue` shows (the same `TrustService.approval_queue()` call): reference, title, tier, revision, type, the counts of corroborations, independent verifications and successes, the full text, and the event history (who and when). Nothing else is listed.
 - **Does:** *Approve* (T2 to `canonical`, optional note) and *Reject* (archives; a reason is required). Both go through the same `TrustService` operator path as `kasane-admin approve` / `reject`, as actor `operator`, and leave the same events (`PROMOTED` / `ARCHIVED` with the same decision metadata). There is no Refine and no way to edit knowledge text (Issue #40). Like the CLI, approving and rejecting stay possible while agent writes are frozen or a writer is blocked; the page shows that state.
 - **Applies only to what was shown:** each form carries the revision that was rendered. If the record's content changed in the meantime (a new revision) the action is refused (`changed since it was shown`) and nothing is written; the check lives in `TrustService.approve/reject(expected_revision=...)` and runs on the same read that decides the transition. Signals that do not change the revision are covered by the transition itself: eligibility is re-evaluated at that moment, so a failure reported after the page was rendered makes the item ineligible and the approval is refused, while further positive signals do not stop it.
 
-Security model. Approving grants the top trust tier, so the page is built so that a web page cannot become a way around the approval rule:
+### Running it as a service
 
-- It listens on loopback only. A non-loopback `--host` is refused unless `--allow-non-loopback` is given, and then `--allowed-host` (the Host name clients use) is required; put TLS in front, the page itself speaks plain HTTP.
+- **Compose** (`deploy/ritsu/compose.yml`, profile `review`; it shares the `kasane-data` volume and carries no RITSU registration labels, because it is not an MCP upstream). Create the login first, then start it:
+
+  ```sh
+  docker compose --profile review run --rm kasane-review kasane-admin web-password
+  docker compose --profile review up -d kasane-review   # only this service; http://${KASANE_REVIEW_BIND}:${KASANE_REVIEW_PORT}/login
+  ```
+
+  The Vault is the one in the same volume (`/data/vault.db`): start the stack or run `kasane-admin init` first (`docs/ritsu.md`); `web-password` only writes the login file beside it and the page opens the existing Vault. `.env` sets the host address it is published on (`KASANE_REVIEW_BIND`, loopback by default; put the address of the interface you want), the port (`KASANE_REVIEW_PORT`, 18200) and the Host name(s) your browser uses (`KASANE_REVIEW_HOST`, comma separated; any other `Host` is refused with 421). Without a login the container exits and restarts until one exists.
+- **systemd** (an example, not tested here):
+
+  ```ini
+  [Service]
+  User=kasane
+  Environment=KASANE_VAULT_PATH=/var/lib/kasane/vault.db
+  ExecStart=/usr/local/bin/kasane-admin web --host 127.0.0.1 --port 8765
+  Restart=on-failure
+  NoNewPrivileges=true
+  ProtectSystem=strict
+  ReadWritePaths=/var/lib/kasane
+  ```
+
+  On NixOS the same as `systemd.services.kasane-review` with `serviceConfig.ExecStart`, `User`, `StateDirectory = "kasane"` and `Restart = "on-failure"`.
+- **Behind a TLS reverse proxy** (recommended as soon as it leaves the machine): listen on the address the proxy reaches, pass `--allow-non-loopback --allowed-host <the name clients use>`, add `--cookie-secure`, and trust the proxy's `X-Forwarded-For` with `--forwarded-allow-ips <proxy address>` so the throttle sees the real client (otherwise every client looks like the proxy and shares one allowance). The proxy must pass the `Host` header through. `X-Forwarded-For` from any other address is ignored, so the throttle keys on the real peer address; a client that can reach the page directly as well as through the proxy is throttled by its own address in each path.
+
+### Security model
+
+Approving grants the top trust tier, so the page is built so that a web page cannot become a way around the approval rule. What a **standing password page changes** compared with the one-time token it replaced: the secret is chosen by a person, so it can be weak or reused (a random 43-character token could not); the page is reachable all the time, so online guessing is the main risk; a restart no longer revokes anything except the sessions; and the password hash sits in a file that must be kept private. What it does **not** change is below.
+
+- It listens on loopback only unless told otherwise. A non-loopback `--host` is refused unless `--allow-non-loopback` is given, and then `--allowed-host` (the Host name clients use) is required. The page itself speaks plain HTTP: **on a network the password travels unencrypted unless TLS is in front**.
 - It answers only for its own Host names (`127.0.0.1:PORT`, `localhost:PORT` by default): a request with another `Host` gets 421 (DNS rebinding).
-- The token is exchanged for an `HttpOnly`, `SameSite=Strict` session cookie (random id, held in memory, 8 hours, gone when the process stops); the token is compared in constant time; five wrong tokens lock the login for a minute.
-- Every POST needs the session's CSRF token, a form content type and a body of at most 64 KiB; a cross-origin `Origin` or a cross-site `Sec-Fetch-Site` is refused.
+- Online guessing is limited by the throttle above (at most 5 attempts per 5 minutes per address: about 1,440 a day for one address) and by the 12-character minimum; it is **not** stopped across many addresses (a distributed attacker is not slowed down) and there is no second factor. Use a long password, a password manager, and keep the page off the open internet.
+- A stolen login file allows offline guessing against `scrypt` (about 0.1 s and 32 MiB per guess with the default cost); keep the file private (0600, the data directory only for the service user). The file is not encrypted: **anyone who can read it, the Vault or the process memory is out of scope.**
+- Every POST, the sign-in included, needs a CSRF token, a form content type and a body of at most 64 KiB; a cross-origin `Origin` or a cross-site `Sec-Fetch-Site` is refused.
 - No JavaScript. The `Content-Security-Policy` is `default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`, with `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
 - Everything that comes from the Vault (title, text, actors, reasons) is agent-authored and is HTML-escaped, never rendered as markup; the page labels the text as something to read, not to follow. Errors say what was refused, never paths or tracebacks.
 
-What it is not: not a multi-user system (one shared token, one operator identity), not an audit of who clicked (the event log says `operator`, as with the CLI), not a defence against someone who can read the terminal where the token was printed or the Vault file itself, and not meant to be exposed on a network without TLS and its own access control in front. Not verified with a real browser (none was available when it was written): the HTML was checked through HTTP clients and an automated test suite (`tests/test_admin_web.py`), including a real socket.
+What it is not: not a multi-user system (one account, one operator identity `operator`), not an audit of who clicked (the event log says `operator`, as with the CLI), no password reset by e-mail (run `kasane-admin web-password` on the host), and not a defence against someone who can already read the login file or the Vault. Not verified with a real browser (none was available when it was written): the HTML was checked through HTTP clients and an automated test suite (`tests/test_admin_web.py`, `tests/test_admin_auth.py`), including a real socket and a real server process.
 
 ## What not to store
 
