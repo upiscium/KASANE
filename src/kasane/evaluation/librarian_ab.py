@@ -400,10 +400,15 @@ def main() -> None:
     parser.add_argument("--markdown", type=Path, help="comparison table")
     args = parser.parse_args()
     provider = OpenAICompatibleLLM(args.base_url, args.model, json_mode=args.json_mode)
+    default_names = {c.name for c in CONDITIONS}
     chosen = [
         c
         for c in (*CONDITIONS, *EXTRA_CONDITIONS)
-        if (c in CONDITIONS if args.conditions is None else c.name in args.conditions)
+        if (
+            c.name in default_names
+            if args.conditions is None
+            else c.name in args.conditions
+        )
     ]
     previous = None
     if args.resume and args.output.exists():

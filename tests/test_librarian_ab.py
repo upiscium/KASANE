@@ -376,7 +376,8 @@ def test_the_reference_condition_is_extra_and_sends_the_request_field(
 
     corpus = load_corpus(CORPUS)
     (reference,) = EXTRA_CONDITIONS
-    assert reference not in CONDITIONS and reference.evidence_detail == "reference"
+    assert reference.name not in {c.name for c in CONDITIONS}
+    assert reference.evidence_detail == "reference"
 
     report = run_condition(corpus, reference, StandIn(), tmp_path)
 
