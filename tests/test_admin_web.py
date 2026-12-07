@@ -19,6 +19,12 @@ from test_admin import REF, agent, distinct, proposal, signal, to_t2
 
 from kasane import admin_web
 from kasane.admin import main as admin_main
+from kasane.admin_auth import (
+    CredentialsError,
+    ScryptParams,
+    make_credentials,
+    write_credentials,
+)
 from kasane.admin_web import (
     LOGIN_FAILURES,
     LOGIN_WINDOW_SECONDS,
@@ -37,7 +43,11 @@ from kasane.vault.models import KnowledgeStatus
 from kasane.vault.repository import VaultRepository
 
 HOST = "127.0.0.1:8765"
-TOKEN = "unit-test-token-" + "x" * 27
+USER = "operator"
+PASSWORD = "correct horse battery staple"
+# Cheap scrypt for the tests; the real cost is a default of the module.
+FAST = ScryptParams(n=2**4, r=8, p=1)
+CREDENTIALS = make_credentials(USER, PASSWORD, params=FAST)
 SECOND = "vault://project/kasane/procedures/second-candidate"
 LOW = "vault://project/kasane/procedures/only-verified"
 
@@ -60,22 +70,27 @@ class Clock:
         return self.now
 
 
-def make_app(service: TrustService, clock: Clock | None = None) -> Any:
+def make_app(service: TrustService, clock: Clock | None = None, **options: Any) -> Any:
     return build_web_app(
         service,
-        TOKEN,
+        CREDENTIALS,
         allowed_hosts=[HOST, "localhost:8765"],
         clock=clock or time.monotonic,
+        **options,
     )
 
 
 def run_client(
-    app: Any, scenario: Callable[[httpx2.AsyncClient], Awaitable[None]]
+    app: Any,
+    scenario: Callable[[httpx2.AsyncClient], Awaitable[None]],
+    *,
+    client_address: tuple[str, int] = ("127.0.0.1", 50000),
+    scheme: str = "http",
 ) -> None:
     async def main() -> None:
-        transport = httpx2.ASGITransport(app=app)
+        transport = httpx2.ASGITransport(app=app, client=client_address)
         async with httpx2.AsyncClient(
-            transport=transport, base_url=f"http://{HOST}"
+            transport=transport, base_url=f"{scheme}://{HOST}"
         ) as client:
             await scenario(client)
 
@@ -85,10 +100,38 @@ def run_client(
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 
 
+def login_token_of(page: str) -> str:
+    match = re.search(r'name="login_token" value="([^"]+)"', page)
+    assert match, "no login form token on the page"
+    return match.group(1)
+
+
+async def log_in(
+    client: httpx2.AsyncClient,
+    *,
+    username: str = USER,
+    password: str = PASSWORD,
+    headers: dict[str, str] | None = None,
+) -> httpx2.Response:
+    """Fetch the form (its token and cookie), then post the credentials."""
+
+    form = await client.get("/login", headers=headers)
+    assert form.status_code == 200, form.status_code
+    return await client.post(
+        "/login",
+        data={
+            "login_token": login_token_of(form.text),
+            "username": username,
+            "password": password,
+        },
+        headers=headers,
+    )
+
+
 async def sign_in(client: httpx2.AsyncClient) -> str:
     """Log in and return the CSRF token of the session."""
 
-    response = await client.post("/login", data={"token": TOKEN})
+    response = await log_in(client)
     assert response.status_code == 303
     page = await client.get("/")
     assert page.status_code == 200
@@ -148,32 +191,132 @@ def test_the_queue_needs_a_session_and_the_login_page_has_no_script(
         login = await client.get("/login")
         assert login.status_code == 200
         assert "<script" not in login.text.lower()
-        assert TOKEN not in login.text
+        assert PASSWORD not in login.text
+        assert 'type="password"' in login.text and 'name="username"' in login.text
 
     run_client(make_app(service), scenario)
 
 
-def test_a_wrong_token_is_refused_and_a_good_one_sets_a_strict_http_only_cookie(
+def test_a_wrong_password_and_a_wrong_user_get_the_same_refusal_and_no_session(
     service: TrustService,
 ) -> None:
     async def scenario(client: httpx2.AsyncClient) -> None:
-        bad = await client.post("/login", data={"token": "nope"})
-        assert bad.status_code == 401
-        assert (
-            "set-cookie" not in bad.headers and "kasane_admin_session" not in bad.text
+        bad_password = await log_in(client, password="not the right password")
+        bad_user = await log_in(client, username="nobody")
+        for bad in (bad_password, bad_user):
+            assert bad.status_code == 401
+            cookies = bad.headers.get_list("set-cookie")
+            assert not any("kasane_admin_session" in c for c in cookies)
+            assert "That user name or password is not right." in bad.text
+        # Nothing tells the two apart: same status, same text (the form token differs).
+        assert re.sub(r'value="[^"]+"', "", bad_password.text) == re.sub(
+            r'value="[^"]+"', "", bad_user.text
         )
-        good = await client.post("/login", data={"token": TOKEN})
-        cookie = good.headers["set-cookie"].lower()
-        assert good.status_code == 303
-        assert (
-            "httponly" in cookie and "samesite=strict" in cookie and "path=/" in cookie
-        )
-        assert TOKEN.lower() not in cookie
+        assert (await client.get("/")).status_code == 303
 
     run_client(make_app(service), scenario)
 
 
-def test_repeated_wrong_tokens_lock_the_login_for_a_while(
+def test_a_good_login_sets_a_strict_http_only_cookie_and_hides_the_password(
+    service: TrustService,
+) -> None:
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        good = await log_in(client)
+        cookies = " ".join(good.headers.get_list("set-cookie")).lower()
+        assert good.status_code == 303
+        assert "kasane_admin_session=" in cookies
+        assert (
+            "httponly" in cookies
+            and "samesite=strict" in cookies
+            and "path=/" in cookies
+        )
+        assert "secure" not in cookies  # plain HTTP: the browser would drop it
+        assert PASSWORD.lower() not in cookies
+        assert "max-age=86400" in cookies  # the default session is a day
+
+    run_client(make_app(service), scenario)
+
+
+def test_the_session_cookie_is_secure_over_https_or_when_asked(
+    service: TrustService,
+) -> None:
+    async def https(client: httpx2.AsyncClient) -> None:
+        good = await log_in(client)
+        assert "secure" in " ".join(good.headers.get_list("set-cookie")).lower()
+
+    run_client(make_app(service), https, scheme="https")
+
+    async def forced(client: httpx2.AsyncClient) -> None:
+        good = await log_in(client)
+        assert "secure" in " ".join(good.headers.get_list("set-cookie")).lower()
+
+    # Behind a TLS proxy the app itself sees plain http: the option forces it.
+    run_client(make_app(service, secure_cookies=True), forced)
+
+
+def test_the_session_lifetime_is_configurable(service: TrustService) -> None:
+    clock = Clock()
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        good = await log_in(client)
+        assert "max-age=7200" in " ".join(good.headers.get_list("set-cookie")).lower()
+        clock.now += 2 * 3600 - 1
+        assert (await client.get("/")).status_code == 200
+        clock.now += 2
+        assert (await client.get("/")).status_code == 303  # expired
+
+    run_client(make_app(service, clock, session_hours=2), scenario)
+
+
+def test_a_session_lifetime_must_be_positive(service: TrustService) -> None:
+    with pytest.raises(ValueError, match="session_hours"):
+        make_app(service, session_hours=0)
+
+
+def test_the_login_form_needs_its_own_token_and_cookie(service: TrustService) -> None:
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        form = await client.get("/login")
+        token = login_token_of(form.text)
+        good = {"username": USER, "password": PASSWORD}
+        # No token at all, a wrong token, and the right token without the cookie.
+        assert (await client.post("/login", data=good)).status_code == 403
+        assert (
+            await client.post("/login", data={**good, "login_token": "x" * 64})
+        ).status_code == 403
+        client.cookies.clear()
+        assert (
+            await client.post("/login", data={**good, "login_token": token})
+        ).status_code == 403
+        assert (await client.get("/")).status_code == 303
+
+    run_client(make_app(service), scenario)
+
+
+def test_a_login_form_of_another_process_is_not_accepted(service: TrustService) -> None:
+    other = make_app(service)  # a restarted process has another secret
+
+    async def get_token() -> tuple[str, str]:
+        transport = httpx2.ASGITransport(app=other)
+        async with httpx2.AsyncClient(
+            transport=transport, base_url=f"http://{HOST}"
+        ) as client:
+            form = await client.get("/login")
+            return login_token_of(form.text), client.cookies["kasane_admin_login"]
+
+    token, nonce = anyio.run(get_token)
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        client.cookies.set("kasane_admin_login", nonce, path="/login")
+        response = await client.post(
+            "/login",
+            data={"login_token": token, "username": USER, "password": PASSWORD},
+        )
+        assert response.status_code == 403
+
+    run_client(make_app(service), scenario)
+
+
+def test_repeated_failures_lock_that_address_for_a_while(
     service: TrustService,
 ) -> None:
     clock = Clock()
@@ -181,15 +324,70 @@ def test_repeated_wrong_tokens_lock_the_login_for_a_while(
     async def scenario(client: httpx2.AsyncClient) -> None:
         for _ in range(LOGIN_FAILURES):
             assert (
-                await client.post("/login", data={"token": "bad"})
+                await log_in(client, password="wrong password 1")
             ).status_code == 401
-        # Even the right token is refused during the lockout.
-        locked = await client.post("/login", data={"token": TOKEN})
-        assert locked.status_code == 429 and "retry-after" in locked.headers
+        # Even the right password is refused during the lockout.
+        locked = await client.post(
+            "/login",
+            data={"login_token": "x", "username": USER, "password": PASSWORD},
+        )
+        assert locked.status_code == 429 and int(locked.headers["retry-after"]) > 0
         clock.now += LOGIN_WINDOW_SECONDS + 1
-        assert (await client.post("/login", data={"token": TOKEN})).status_code == 303
+        assert (await log_in(client)).status_code == 303
 
     run_client(make_app(service, clock), scenario)
+
+
+def test_one_address_cannot_lock_another_out(service: TrustService) -> None:
+    app = make_app(service)
+
+    async def attacker(client: httpx2.AsyncClient) -> None:
+        for _ in range(LOGIN_FAILURES):
+            await log_in(client, password="wrong password 1")
+        assert (await log_in(client)).status_code == 429
+
+    async def operator(client: httpx2.AsyncClient) -> None:
+        assert (await log_in(client)).status_code == 303  # unaffected
+
+    run_client(app, attacker, client_address=("203.0.113.9", 4000))
+    run_client(app, operator, client_address=("192.0.2.10", 5000))
+
+
+def test_a_successful_login_forgives_earlier_failures_of_that_address(
+    service: TrustService,
+) -> None:
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        for _ in range(LOGIN_FAILURES - 1):
+            await log_in(client, password="wrong password 1")
+        csrf = await sign_in(client)
+        await client.post("/logout", data={"csrf": csrf})
+        for _ in range(LOGIN_FAILURES - 1):
+            assert (
+                await log_in(client, password="wrong password 2")
+            ).status_code == 401
+        assert (await log_in(client)).status_code == 303  # still not locked
+
+    run_client(make_app(service), scenario)
+
+
+def test_the_password_check_runs_for_an_unknown_user_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kasane import admin_auth
+
+    calls: list[str] = []
+    real = admin_auth._derive
+
+    def counting(password: str, salt: bytes, params: ScryptParams) -> bytes:
+        calls.append(password)
+        return real(password, salt, params)
+
+    monkeypatch.setattr(admin_auth, "_derive", counting)
+
+    assert admin_auth.verify(CREDENTIALS, "nobody", PASSWORD) is False
+    assert admin_auth.verify(CREDENTIALS, USER, "not the password") is False
+    assert admin_auth.verify(CREDENTIALS, USER, PASSWORD) is True
+    assert len(calls) == 3  # the expensive step ran every time
 
 
 # -- what is shown --------------------------------------------------------------
@@ -425,7 +623,9 @@ def test_only_the_configured_host_names_are_answered(service: TrustService) -> N
             assert rebound.status_code == 421
         assert (
             await client.post(
-                "/login", data={"token": TOKEN}, headers={"Host": "evil.example"}
+                "/login",
+                data={"username": USER, "password": PASSWORD},
+                headers={"Host": "evil.example"},
             )
         ).status_code == 421
         assert (
@@ -512,7 +712,9 @@ def test_a_session_expires(service: TrustService) -> None:
     async def scenario(client: httpx2.AsyncClient) -> None:
         await sign_in(client)
         assert (await client.get("/")).status_code == 200
-        clock.now += 9 * 3600
+        clock.now += 23 * 3600  # the default session lasts a day
+        assert (await client.get("/")).status_code == 200
+        clock.now += 2 * 3600
         assert (await client.get("/")).status_code == 303
 
     run_client(make_app(service, clock), scenario)
@@ -614,7 +816,7 @@ def test_vault_errors_are_a_message_without_details(
 
 # -- starting it ----------------------------------------------------------------
 def test_non_loopback_needs_a_flag_and_a_host_name_and_a_valid_port(
-    service: TrustService, monkeypatch: pytest.MonkeyPatch
+    service: TrustService, login_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started: list[dict[str, Any]] = []
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: started.append(kw))
@@ -633,30 +835,103 @@ def test_non_loopback_needs_a_flag_and_a_host_name_and_a_valid_port(
             port=9000,
             allow_non_loopback=True,
             allowed_hosts=["review.example:9000"],
+            credentials_path=login_file,
         )
         == 0
     )
     assert started[-1]["host"] == "10.0.0.5" and started[-1]["access_log"] is False
 
 
-def test_the_token_is_printed_once_to_stderr_and_not_logged(
+@pytest.fixture
+def login_file(tmp_path: Path) -> Path:
+    path = tmp_path / "login.json"
+    write_credentials(path, CREDENTIALS)
+    return path
+
+
+def test_the_start_prints_no_secret_and_serves_with_the_stored_login(
     service: TrustService,
+    login_file: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     seen: list[Any] = []
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.append((app, kw)))
 
-    assert run_web(service, host="127.0.0.1", port=8765) == 0
+    assert (
+        run_web(service, host="127.0.0.1", port=8765, credentials_path=login_file) == 0
+    )
 
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "http://127.0.0.1:8765/login" in captured.err
-    token = captured.err.strip().splitlines()[-1]
-    assert len(token) >= 40 and captured.err.count(token) == 1
+    assert f"'{USER}'" in captured.err and PASSWORD not in captured.err
     app, kwargs = seen[0]
     assert kwargs["host"] == "127.0.0.1" and kwargs["log_level"] == "warning"
-    assert app.state.web.token == token and kwargs["access_log"] is False
+    assert app.state.web.credentials.username == USER
+    assert kwargs["access_log"] is False and kwargs["proxy_headers"] is False
+
+
+def test_proxy_headers_are_trusted_only_from_the_listed_addresses(
+    service: TrustService, login_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.append(kw))
+
+    run_web(
+        service,
+        host="127.0.0.1",
+        port=8765,
+        credentials_path=login_file,
+        forwarded_allow_ips="10.0.0.2",
+    )
+
+    assert seen[0]["proxy_headers"] is True
+    assert seen[0]["forwarded_allow_ips"] == "10.0.0.2"
+
+
+def test_allowed_hosts_may_be_given_as_a_comma_separated_list(
+    service: TrustService, login_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Any] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.append(app))
+
+    run_web(
+        service,
+        host="0.0.0.0",
+        port=8000,
+        allow_non_loopback=True,
+        allowed_hosts=["review.example:8443, 127.0.0.1:8000", ""],
+        credentials_path=login_file,
+    )
+
+    assert seen[0].state.web.allowed_hosts == {
+        "review.example:8443",
+        "127.0.0.1:8000",
+    }
+
+
+def test_the_page_refuses_to_start_without_a_login_and_says_how_to_make_one(
+    vault: Path, service: TrustService, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        admin_main(["--vault", str(vault), "web"])
+
+    assert exit_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "web-password" in err and "no login is set up" in err
+
+
+def test_the_page_refuses_a_login_file_that_others_can_read(
+    service: TrustService,
+    login_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login_file.chmod(0o644)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+
+    with pytest.raises(CredentialsError, match="readable by other users"):
+        run_web(service, host="127.0.0.1", port=8765, credentials_path=login_file)
 
 
 def test_the_cli_refuses_a_public_address_with_a_message(
@@ -688,7 +963,9 @@ def live(service: TrustService) -> Iterator[tuple[str, int]]:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     app = build_web_app(
-        service, TOKEN, allowed_hosts=[f"127.0.0.1:{port}", f"localhost:{port}"]
+        service,
+        CREDENTIALS,
+        allowed_hosts=[f"127.0.0.1:{port}", f"localhost:{port}"],
     )
     server = uvicorn.Server(
         uvicorn.Config(
@@ -719,11 +996,9 @@ def test_a_round_trip_over_a_real_socket(
         async with httpx2.AsyncClient(base_url=base) as client:
             assert (await client.get("/")).status_code == 303
             assert (
-                await client.post("/login", data={"token": "wrong"})
+                await log_in(client, password="wrong password 1")
             ).status_code == 401
-            assert (
-                await client.post("/login", data={"token": TOKEN})
-            ).status_code == 303
+            assert (await log_in(client)).status_code == 303
             page = (await client.get("/")).text
             assert sorted(shown_refs(page)) == sorted([REF, SECOND])
             csrf = csrf_of(page)

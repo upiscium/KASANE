@@ -12,16 +12,18 @@ built defensively:
 - server-rendered, no JavaScript, and a Content-Security-Policy that forbids it;
 - it listens on loopback only unless the operator says otherwise, and answers
   only for the Host names it was started with (DNS rebinding);
-- a random token, printed once at start, is exchanged for an HttpOnly,
-  SameSite=Strict session cookie; every POST needs the session's CSRF token and,
-  when the browser sends one, a same-origin ``Origin``;
+- the operator signs in with a user name and a password (a salted scrypt hash in
+  a file beside the Vault, set with ``kasane-admin web-password``, Issue #114);
+  the login is exchanged for an HttpOnly, SameSite=Strict session cookie, failed
+  logins are throttled per client address, and every POST (the login included)
+  needs a CSRF token and, when the browser sends one, a same-origin ``Origin``;
 - everything that comes from the Vault (titles, bodies, actors, reasons) is
   agent-authored text and is escaped, never rendered as HTML;
 - an action applies only to the revision that was shown: a record that changed
   in the meantime is refused and nothing is written.
 
-It is not a security boundary against someone who can already read the token or
-the Vault file; it keeps a web page from being a way around the approval rule.
+It is not a security boundary against someone who can already read the login
+file or the Vault; it keeps a web page from being a way around the approval rule.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import parse_qs
 
 from starlette.applications import Starlette
@@ -50,6 +53,12 @@ from starlette.responses import (
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from kasane.admin_auth import (
+    Credentials,
+    default_credentials_path,
+    load_credentials,
+    verify,
+)
 from kasane.trust import (
     ChangedSinceShownError,
     TrustRejectedError,
@@ -59,11 +68,17 @@ from kasane.trust import (
 from kasane.vault.errors import VaultError
 
 SESSION_COOKIE = "kasane_admin_session"
-SESSION_SECONDS = 8 * 3600
+LOGIN_COOKIE = "kasane_admin_login"
+DEFAULT_SESSION_HOURS = 24.0
+LOGIN_FORM_SECONDS = 600
 MAX_BODY_BYTES = 64 * 1024
 MAX_FIELD_CHARS = 2000
+# Failed logins per client address inside the window before that address is
+# refused until its oldest failure ages out (online guessing: at most
+# LOGIN_FAILURES attempts per window per address).
 LOGIN_FAILURES = 5
-LOGIN_WINDOW_SECONDS = 60.0
+LOGIN_WINDOW_SECONDS = 300.0
+MAX_TRACKED_ADDRESSES = 10_000
 EVENT_ROWS = 40
 FORM_TYPE = "application/x-www-form-urlencoded"
 
@@ -123,17 +138,46 @@ class _Session:
 @dataclass
 class WebState:
     service: TrustService
-    token: str
+    credentials: Credentials
     allowed_hosts: frozenset[str]
+    session_seconds: float = DEFAULT_SESSION_HOURS * 3600
+    secure_cookies: bool = False
     clock: Callable[[], float] = time.monotonic
     sessions: dict[str, _Session] = field(default_factory=dict)
-    failures: deque[float] = field(default_factory=deque)
+    # Failure times per client address (never one global counter: a stranger must
+    # not be able to lock the operator out by failing from elsewhere).
+    failures: dict[str, deque[float]] = field(default_factory=dict)
+    # Keys the login form tokens; a new process invalidates open login forms.
+    login_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
 
-    def locked_out(self) -> bool:
-        cutoff = self.clock() - LOGIN_WINDOW_SECONDS
-        while self.failures and self.failures[0] < cutoff:
-            self.failures.popleft()
-        return len(self.failures) >= LOGIN_FAILURES
+    def lock_remaining(self, address: str) -> float:
+        """Seconds until ``address`` may try again (0 when it may try now)."""
+
+        recent = self.failures.get(address)
+        if not recent:
+            return 0.0
+        now = self.clock()
+        while recent and recent[0] <= now - LOGIN_WINDOW_SECONDS:
+            recent.popleft()
+        if not recent:
+            del self.failures[address]
+            return 0.0
+        if len(recent) < LOGIN_FAILURES:
+            return 0.0
+        return max(0.0, recent[0] + LOGIN_WINDOW_SECONDS - now)
+
+    def record_failure(self, address: str) -> None:
+        if address not in self.failures and len(self.failures) >= MAX_TRACKED_ADDRESSES:
+            # Bounded memory: forget the address whose last failure is oldest.
+            oldest = min(self.failures, key=lambda a: self.failures[a][-1])
+            del self.failures[oldest]
+        self.failures.setdefault(address, deque()).append(self.clock())
+
+    def clear_failures(self, address: str) -> None:
+        self.failures.pop(address, None)
+
+    def login_token(self, nonce: str) -> str:
+        return hmac.new(self.login_secret, nonce.encode(), "sha256").hexdigest()
 
     def new_session(self) -> tuple[str, _Session]:
         now = self.clock()
@@ -141,7 +185,7 @@ class WebState:
             del self.sessions[key]
         session_id = secrets.token_urlsafe(32)
         session = _Session(
-            csrf=secrets.token_urlsafe(32), expires=now + SESSION_SECONDS
+            csrf=secrets.token_urlsafe(32), expires=now + self.session_seconds
         )
         self.sessions[session_id] = session
         return session_id, session
@@ -187,15 +231,21 @@ class SecurityHeadersMiddleware:
 
 def build_web_app(
     service: TrustService,
-    token: str,
+    credentials: Credentials,
     *,
     allowed_hosts: Iterable[str],
     clock: Callable[[], float] = time.monotonic,
+    session_hours: float = DEFAULT_SESSION_HOURS,
+    secure_cookies: bool = False,
 ) -> Starlette:
+    if session_hours <= 0:
+        raise ValueError("session_hours must be positive")
     state = WebState(
         service=service,
-        token=token,
+        credentials=credentials,
         allowed_hosts=frozenset(h.lower() for h in allowed_hosts),
+        session_seconds=session_hours * 3600,
+        secure_cookies=secure_cookies,
         clock=clock,
     )
 
@@ -282,18 +332,37 @@ def build_web_app(
         )
         return HTMLResponse(text, status_code=status)
 
-    def login_page(message: str | None = None, *, status: int = 200) -> HTMLResponse:
+    def login_page(
+        nonce: str, message: str | None = None, *, status: int = 200
+    ) -> HTMLResponse:
         note = f'<p class="flash-error">{esc(message)}</p>' if message else ""
-        return page(
+        response = page(
             "KASANE approval queue: sign in",
             "<h1>KASANE approval queue</h1>"
             f"{note}"
-            "<p>Enter the token printed when <code>kasane-admin web</code> started.</p>"
+            "<p>Sign in with the operator login "
+            "(<code>kasane-admin web-password</code> sets it).</p>"
             '<form method="post" action="/login">'
-            '<input type="password" name="token" autocomplete="off" required> '
+            f'<input type="hidden" name="login_token" value="{esc(state.login_token(nonce))}">'
+            '<p><label>User name <input type="text" name="username" '
+            'autocomplete="username" required></label></p>'
+            '<p><label>Password <input type="password" name="password" '
+            'autocomplete="current-password" required></label></p>'
             '<button type="submit">Sign in</button></form>',
             status=status,
         )
+        # The form token is only valid together with this cookie (double submit,
+        # keyed by a per-process secret): a cross-site page cannot sign the
+        # operator in as someone else's session.
+        response.set_cookie(
+            LOGIN_COOKIE,
+            nonce,
+            max_age=LOGIN_FORM_SECONDS,
+            httponly=True,
+            samesite="strict",
+            path="/login",
+        )
+        return response
 
     def render_item(
         result: TrustResult, csrf: str, events: list[tuple[str, str, str]]
@@ -399,40 +468,62 @@ def build_web_app(
         )
         return page("KASANE approval queue", body)
 
+    def client_address(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def new_nonce() -> str:
+        return secrets.token_urlsafe(16)
+
     async def login_form(request: Request) -> Response:
         denied = check_host(request)
         if denied is not None:
             return denied
-        return login_page()
+        return login_page(new_nonce())
 
     async def login(request: Request) -> Response:
         denied = check_host(request) or check_origin(request)
         if denied is not None:
             return denied
-        if state.locked_out():
+        address = client_address(request)
+        wait = state.lock_remaining(address)
+        if wait > 0:
             return PlainTextResponse(
-                "too many attempts; wait a minute",
+                "too many failed sign-ins from this address; wait and try again",
                 status_code=429,
-                headers={"Retry-After": str(int(LOGIN_WINDOW_SECONDS))},
+                headers={"Retry-After": str(int(wait) + 1)},
             )
         form = await read_form(request)
         if isinstance(form, Response):
             return form
-        sent = form.get("token", "")
-        if not hmac.compare_digest(sent.encode(), state.token.encode()):
-            state.failures.append(state.clock())
-            return login_page("That token is not right.", status=401)
+        nonce = request.cookies.get(LOGIN_COOKIE, "")
+        if not nonce or not hmac.compare_digest(
+            form.get("login_token", "").encode(), state.login_token(nonce).encode()
+        ):
+            return refuse(403, "invalid form token")
+        username = form.get("username", "")
+        password = form.get("password", "")
+        accepted = await run_in_threadpool(
+            verify, state.credentials, username, password
+        )
+        if not accepted:
+            state.record_failure(address)
+            # The same answer for a wrong user name and a wrong password.
+            return login_page(
+                new_nonce(), "That user name or password is not right.", status=401
+            )
+        state.clear_failures(address)
         session_id, _ = state.new_session()
         response = RedirectResponse("/", status_code=303)
         response.set_cookie(
             SESSION_COOKIE,
             session_id,
-            max_age=SESSION_SECONDS,
+            max_age=int(state.session_seconds),
             httponly=True,
             samesite="strict",
-            secure=request.url.scheme == "https",
+            secure=state.secure_cookies or request.url.scheme == "https",
             path="/",
         )
+        response.delete_cookie(LOGIN_COOKIE, path="/login")
         return response
 
     async def logout(request: Request) -> Response:
@@ -505,10 +596,6 @@ def build_web_app(
     return app
 
 
-def new_token() -> str:
-    return secrets.token_urlsafe(32)
-
-
 def run_web(
     service: TrustService,
     *,
@@ -516,14 +603,22 @@ def run_web(
     port: int,
     allow_non_loopback: bool = False,
     allowed_hosts: Iterable[str] = (),
+    credentials_path: str | Path | None = None,
+    session_hours: float = DEFAULT_SESSION_HOURS,
+    cookie_secure: bool = False,
+    forwarded_allow_ips: str | None = None,
 ) -> int:
-    """Serve the page until interrupted; the token is printed once, to stderr."""
+    """Serve the page until stopped; the operator login must already exist."""
 
     import uvicorn
 
     if not 1 <= port <= 65535:
         raise ValueError("--port must be between 1 and 65535")
-    extra = [h for h in allowed_hosts if h]
+    if session_hours <= 0:
+        raise ValueError("--session-hours must be positive")
+    extra = [
+        h.strip() for entry in allowed_hosts for h in entry.split(",") if h.strip()
+    ]
     if not is_loopback(host):
         if not allow_non_loopback:
             raise ValueError(
@@ -536,22 +631,41 @@ def run_web(
                 "--allowed-host is required with a non-loopback --host "
                 "(the Host name(s) clients use, e.g. review.example:8443)"
             )
+    path = (
+        Path(credentials_path).expanduser()
+        if credentials_path is not None
+        else default_credentials_path(service.repository.database_path)
+    )
+    credentials = load_credentials(path)  # a CredentialsError says how to fix it
     bind = "127.0.0.1" if host == "localhost" else host.strip("[]")
     names = extra or default_allowed_hosts(host, port)
-    token = new_token()
-    app = build_web_app(service, token, allowed_hosts=names)
+    app = build_web_app(
+        service,
+        credentials,
+        allowed_hosts=names,
+        session_hours=session_hours,
+        secure_cookies=cookie_secure,
+    )
     scheme_note = (
-        " (this page speaks plain HTTP: reach it through your TLS front end, https://)"
+        " (plain HTTP: reach it through your TLS front end, https://)"
         if not is_loopback(host)
         else ""
     )
     print(
-        f"kasane-admin web: open http://{names[0]}/login{scheme_note} and enter this "
-        f"token (shown once, valid until this process stops):\n{token}",
+        f"kasane-admin web: serving http://{names[0]}/login{scheme_note} for the "
+        f"user {credentials.username!r} (login file {path})",
         file=sys.stderr,
         flush=True,
     )
-    uvicorn.run(app, host=bind, port=port, log_level="warning", access_log=False)
+    uvicorn.run(
+        app,
+        host=bind,
+        port=port,
+        log_level="warning",
+        access_log=False,
+        proxy_headers=bool(forwarded_allow_ips),
+        forwarded_allow_ips=forwarded_allow_ips,
+    )
     return 0
 
 
@@ -559,6 +673,5 @@ __all__ = [
     "build_web_app",
     "default_allowed_hosts",
     "is_loopback",
-    "new_token",
     "run_web",
 ]
