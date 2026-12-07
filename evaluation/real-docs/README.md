@@ -70,3 +70,21 @@ What changed, read against the source:
 - **q04 is not fixed**: the 27B still writes "the evidence does not specify the error code" for the question whose window selection does not reach the `409` sentence; the term overlap with the query ("embedding space id") ranks other stretches higher. Absence claims remain a problem.
 - **Errors without a flag remain.** The 4B again describes the opposite transition for q01 ("the transition to development mode requires exact GPU UUID validation..." is the development-to-TSUMGI step), and the 27B states for q01 that the *first* step of the TSUMGI-to-development transition is waiting for the active job to finish (it is the fourth; the first is requesting `DRAINING`). Neither carries a drift flag.
 - **Size grew** because the capsule now carries up to 512 characters per evidence item instead of 320 (+17% for the 4B, +12% for the 27B here). 4B numbers are noisy between runs (retention 0.50 against 0.60 and 0.70 in earlier runs).
+
+## After shorter `unresolved` notes (#112)
+
+The capsule's note for what the Librarian could not find is now one short item (`missing`, at most 200 characters, each handle cut to 48 characters) instead of one long item per handle ([`docs/level-2-librarian.md`](../../docs/level-2-librarian.md)). The change touches only that note, so the question here is whether anything got worse on real documents. Same 11 questions, `qwen3-4b-instruct-2507`, run once on `main` (`783d8ee`, [before](report-before-shorten-unresolved-qwen3-4b-instruct-2507.json)) and once with the change ([after](report-shorten-unresolved-qwen3-4b-instruct-2507.json)), one after the other, both without provider failures:
+
+| 4B, 11 questions | Before | After |
+| --- | ---: | ---: |
+| Fact retention | 0.500 | 0.600 |
+| Expected document among the refs | 0.636 | 0.636 |
+| Answered by Level 2 | 9 | 10 |
+| Fallbacks to Level 0 | 2 (`level2_invalid_output`) | 1 (`level2_invalid_output`) |
+| Model claims / with a drift flag | 29 / 5 | 33 / 3 |
+| Claims that state an absence (text pattern, read by hand) | 1 (q11, true) | 1 (q11, true) |
+| Mean capsule bytes | 4,308 | 4,363 |
+
+No regression: the absence claims, the expected-document rate and the retention did not get worse. The differences in retention (0.5 to 0.6), in the answered count (9 to 10) and in the mean bytes (+55; one more question was answered at Level 2, and a Level 2 capsule is larger than the Level 0 one it replaces) are the run-to-run variation of the 4B that this README already notes; they are not an effect of the change. Real-document capsules are dominated by the evidence (about 4 KB), so a saving of 100-250 bytes in `unresolved` is below that noise here.
+
+The same pair of runs with `qwen3.8-27b` ([before](report-before-shorten-unresolved-qwen3.8-27b.json), [after](report-shorten-unresolved-qwen3.8-27b.json); a first attempt of the "after" run was discarded because another job was using the same model on the gateway and every question hit the 30 s deadline): the two runs are identical in everything that matters: fact retention 0.750 and 0.750, expected document 0.909 and 0.909, all 11 questions answered at Level 2 in both, 41 claims with 2 drift flags in both, no absence claim beyond the true one; the mean capsule is 3,649 bytes before and 3,610 after (-39: on these questions the Librarian listed few missing handles).

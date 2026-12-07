@@ -101,3 +101,21 @@ The synthetic records are short, so the window rarely differs from the first cha
 - Drift flags are computed by the service against the text the model saw, so they are identical in both modes; they cannot be recomputed from a reference capsule.
 - Where the rest goes (mean over the 16 tasks answered at Level 2, reference mode, from `capsule_field_bytes`): `unresolved` 305, `context` 279, claims 343, `budget` 219 (fixed; Level 0 has it too), `knowledge_refs` 186, evidence 302 (identifiers and provenance handles; no excerpt left on cited items), `retrieval` 80. The evidence and references together are about 370 bytes smaller than Level 0's. The largest remainder is `unresolved`: the model's "missing" search phrases become `No eligible evidence found for: ...` items of 180 to 290 bytes each, up to three per task (checked on t05, t08, t09). The next levers are a cap or a shorter form for those items and for `context`, which restates the claims; neither is done here.
 - Uncited evidence keeps its excerpt in this mode on purpose (it is the only content for that record); in this run it costs little, because the lower-level size ceiling already trims uncited evidence.
+
+## Shorter `unresolved` notes (#112)
+
+[`ab-shorten-unresolved-qwen3-4b-instruct-2507.json`](ab-shorten-unresolved-qwen3-4b-instruct-2507.json) / [`.md`](ab-shorten-unresolved-qwen3-4b-instruct-2507.md): `qwen3-4b-instruct-2507`, task on, 512-character window, both conditions (default and `evidence_detail: reference`), measured with the new code. The "before" numbers come from a run of the same two conditions on `main` (commit `783d8ee`) one after the other with the same command; both runs have no provider failures and the model output was identical in the two runs (claims, context and evidence have the same size in both), so the whole difference is the `unresolved` field.
+
+What changed: the model's "missing information" handles used to become one `insufficient_evidence` item each (`missing-1`..`missing-3`, 180-290 bytes each); they now become **one** item `missing` of at most 200 characters, each handle cut to 48 characters at a word boundary with an ellipsis. The signal (the item, `terminal_reason: insufficient_evidence`, `status`) is unchanged; the full handles stay in the run log.
+
+| | Mean capsule bytes | Fact retention | Recall | `unresolved` per Level 2 task |
+| --- | ---: | ---: | ---: | ---: |
+| Level 0 (baseline) | 1,506 | 0.823 | 0.958 | 76 |
+| Level 2, default, before | 2,085 | 0.844 | 0.979 | 306 |
+| Level 2, default, **after** | **1,967** | 0.844 | 0.979 | **173** |
+| Level 2, `reference`, before | 1,817 | 0.844 | 0.979 | 306 |
+| Level 2, `reference`, **after** | **1,699** | 0.844 | 0.979 | **173** |
+
+- **The acceptance criterion of #112 is not met:** retention and recall hold, but the capsule is **1,699 bytes against 1,506 for Level 0** in the best case (`reference`): 193 bytes (13%) larger. The default mode is 1,967 bytes (31% larger).
+- The saving is concentrated where the model listed several handles (t01: 668 to 267 bytes, t03: 634 to 276, t10: 566 to 267). What is left of `unresolved` is mostly the fixed shell of the item (about 105 bytes of JSON structure) plus the note; shortening it further would save at most about 90 bytes on average, not the 193 needed.
+- What remains of the gap per Level 2 task (reference mode): `context` 280, claims 425 (critical facts, constraints and pitfalls together), `unresolved` 173, evidence 302. The `context` restates the claims; shortening or dropping it is option 2 of #112 and has not been decided.
