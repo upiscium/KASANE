@@ -311,4 +311,4 @@ Not verified: Claude Code as the client, `context` values given as arrays throug
 
 ## Level 1 providers
 
-Set `KASANE_EMBEDDING_BASE_URL` and `KASANE_EMBEDDING_MODEL` (and `KASANE_EMBEDDING_DIMENSION` for a plain OpenAI endpoint, or `KASANE_EMBEDDING_DIALECT=tsumgi`) and `auto` / `thorough` can reach Level 1; see [`embedding-provider.md`](embedding-provider.md). Level 1 sends knowledge text, including private knowledge, to those endpoints. Off unless configured.
+Set `KASANE_EMBEDDING_BASE_URL` and `KASANE_EMBEDDING_MODEL` (and `KASANE_EMBEDDING_DIMENSION` for a plain OpenAI endpoint, or `KASANE_EMBEDDING_DIALECT=tsumgi`) and `auto` / `thorough` can reach Level 1; see [`embedding-provider.md`](embedding-provider.md). Level 1 runs with the reorder policy (it only reorders what the lexical stage found and leaves "no match" to Level 0; `embedding-provider.md`). Level 1 sends knowledge text, including private knowledge, to those endpoints. Off unless configured.

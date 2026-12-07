@@ -207,7 +207,10 @@ def _retrieval_backend(
         if level1 is None:
             return level0
         return Level1RetrievalService(
-            level0, embedding_provider=embedding, rerank_provider=reranker
+            level0,
+            embedding_provider=embedding,
+            rerank_provider=reranker,
+            semantic_policy="reorder",
         )
     config = _librarian_config(parser, env)
     print(
@@ -229,6 +232,7 @@ def _retrieval_backend(
         level0,
         embedding_provider=embedding,
         rerank_provider=reranker,
+        semantic_policy="reorder",
         llm_provider=provider,
         librarian_config=config,
         librarian_log=LibrarianLog(log_path),

@@ -740,3 +740,168 @@ def test_thorough_capsule_labels_every_ref_across_tiers(repository, tmp_path) ->
         "vault://global/mixed/alpha": "T1",
         "vault://global/mixed/beta": "T0",
     }
+
+
+# -- semantic_policy (#103) ---------------------------------------------------
+def _reorder_service(repository, tmp_path, *, semantic, reranker):
+    from kasane import Level0RetrievalService
+
+    level0 = Level0RetrievalService(
+        repository, tmp_path / "lexical.db", clock=lambda: NOW
+    )
+    return Level1RetrievalService(
+        level0, semantic_service=semantic, reranker=reranker, semantic_policy="reorder"
+    )
+
+
+def test_semantic_policy_must_be_a_known_value(repository) -> None:
+    with pytest.raises(ValueError, match="semantic_policy"):
+        Level1RetrievalService(repository, semantic_policy="everything")
+    assert Level1RetrievalService(repository).semantic_policy == "admit"
+
+
+def test_reorder_never_admits_a_record_the_lexical_stage_did_not_find(
+    repository, tmp_path
+) -> None:
+    lexical = store(
+        repository,
+        draft("vault://global/level1/found", title="Found", body="pivotword here"),
+    )
+    unrelated = store(
+        repository,
+        draft("vault://global/level1/other", title="Other", body="nothing in common"),
+    )
+    hits = (
+        SemanticCandidate(unrelated.knowledge_ref, 0.6, "test", "model", 8),
+        SemanticCandidate(lexical.knowledge_ref, 0.5, "test", "model", 8),
+    )
+    for policy, expected in (
+        ("admit", {lexical.knowledge_ref, unrelated.knowledge_ref}),
+        ("reorder", {lexical.knowledge_ref}),
+    ):
+        reranker = CountingReranker()
+        service = _service(
+            repository, tmp_path, semantic=CountingSemantic(hits), reranker=reranker
+        )
+        service.semantic_policy = policy
+
+        result = service.retrieve({**request("pivotword"), "mode": "thorough"})
+
+        assert {c.knowledge_ref for c in reranker.last_candidates} == expected, policy
+        assert result.diagnostics.level == 1
+
+
+def test_reorder_passes_the_semantic_score_of_a_lexical_candidate_to_the_reranker(
+    repository, tmp_path
+) -> None:
+    found = store(
+        repository,
+        draft("vault://global/level1/scored", title="Scored", body="pivotword here"),
+    )
+    reranker = CountingReranker()
+    semantic = CountingSemantic(
+        (SemanticCandidate(found.knowledge_ref, 0.42, "test", "model", 8),)
+    )
+    service = _reorder_service(
+        repository, tmp_path, semantic=semantic, reranker=reranker
+    )
+
+    service.retrieve({**request("pivotword"), "mode": "thorough"})
+
+    (candidate,) = reranker.last_candidates
+    assert candidate.semantic_score == 0.42 and candidate.lexical_score is not None
+
+
+def test_reorder_leaves_no_match_to_level_0_even_when_similarity_finds_something(
+    repository, tmp_path
+) -> None:
+    store(
+        repository,
+        draft("vault://global/level1/far", title="Far", body="unrelated content"),
+    )
+    far = repository.list_knowledge()[0]
+    reranker = CountingReranker()
+    semantic = CountingSemantic(
+        (SemanticCandidate(far.knowledge_ref, 0.7, "test", "model", 8),)
+    )
+    service = _reorder_service(
+        repository, tmp_path, semantic=semantic, reranker=reranker
+    )
+
+    for mode in ("auto", "thorough"):
+        result = service.retrieve({**request("zzzznomatch"), "mode": mode})
+
+        assert result.diagnostics.level == 0, mode
+        assert result.diagnostics.fallback_reason == "level1_no_lexical_candidates"
+        assert (
+            result.capsule["status"] == "failed"
+            and not result.capsule["knowledge_refs"]
+        )
+    assert reranker.calls == 0  # the reranker is not even asked
+
+
+def test_reorder_keeps_the_strongest_lexical_candidate_visible(
+    repository, tmp_path
+) -> None:
+    strong = store(
+        repository,
+        draft(
+            "vault://global/level1/strong",
+            title="Strong pivotword",
+            body="pivotword pivotword pivotword",
+        ),
+    )
+    weak = store(
+        repository,
+        draft("vault://global/level1/weak", title="Weak", body="pivotword only once"),
+    )
+    # The reranker puts the weak one first and the strong one last.
+    reranker = CountingReranker(
+        output=(
+            RerankedCandidate(weak.knowledge_ref, 2.0),
+            RerankedCandidate(strong.knowledge_ref, 1.0),
+        )
+    )
+    service = _reorder_service(
+        repository, tmp_path, semantic=CountingSemantic(), reranker=reranker
+    )
+
+    result = service.retrieve(
+        {**request("pivotword", max_evidence_items=1), "mode": "thorough"}
+    )
+
+    assert result.capsule["knowledge_refs"][0]["uri"] == strong.knowledge_ref
+
+
+def test_reorder_gives_the_reranker_the_task_with_the_query_but_admit_does_not(
+    repository, tmp_path
+) -> None:
+    store(
+        repository,
+        draft("vault://global/level1/task-aware", title="Task", body="pivotword here"),
+    )
+    seen: dict[str, str] = {}
+
+    class Recording(CountingReranker):
+        def rerank(self, query, candidates):
+            seen["query"] = query
+            return super().rerank(query, candidates)
+
+    for policy in ("reorder", "admit"):
+        service = _service(
+            repository, tmp_path, semantic=CountingSemantic(), reranker=Recording()
+        )
+        service.semantic_policy = policy
+        with_task = {
+            **request("pivotword"),
+            "mode": "thorough",
+            "task": {"summary": "I renew the certificate of the payment service"},
+        }
+
+        service.retrieve(with_task)
+
+        if policy == "reorder":
+            assert seen["query"].startswith("pivotword\n")
+            assert "payment service" in seen["query"]
+        else:
+            assert seen["query"] == "pivotword"
