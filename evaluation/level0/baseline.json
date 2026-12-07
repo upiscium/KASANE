@@ -42,7 +42,7 @@
   "dataset_version": "level0-golden-v1",
   "fixture_sha256": "624c23df160c705fb246525cbec873d834084f731a6df5ce8060ce9e268e17ae",
   "implementation": "Level0RetrievalService issue-6 baseline",
-  "implementation_sha256": "328d830480fd95cbfcaa7d480f780c60c107b3fae748c64e1b31bab749649cfb",
+  "implementation_sha256": "4451d0db6ae4293d47189b825bde908c0083fa60d14a0bc3f9ecc2704d6b5365",
   "level": 0,
   "level1_recommendation": {
     "basis": "normal profile records 2 candidate-generation misses and 1 ranking miss; expansion and reranking address distinct failures",

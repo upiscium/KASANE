@@ -55,13 +55,18 @@ def load_corpus(path: str | Path) -> dict[str, Any]:
     return corpus  # type: ignore[no-any-return]
 
 
-def capsule_text(capsule: dict[str, Any]) -> str:
-    """Everything the caller can read: context, claims and evidence excerpts."""
+def capsule_text(capsule: dict[str, Any], *, with_evidence: bool = True) -> str:
+    """Everything the caller can read: context, claims and evidence excerpts.
+
+    ``with_evidence=False`` leaves the excerpts out (context and claims only): the
+    view that stays comparable when a capsule omits excerpts by reference (#106).
+    """
 
     parts: list[str] = [str(capsule.get("context", ""))]
     for field in CLAIM_FIELDS:
         parts.extend(str(c.get("statement", "")) for c in capsule.get(field, []))
-    parts.extend(str(e.get("excerpt", "")) for e in capsule.get("evidence", []))
+    if with_evidence:
+        parts.extend(str(e.get("excerpt", "")) for e in capsule.get("evidence", []))
     # A separator no needle contains, so a fact cannot match across two parts.
     return " \u2016 ".join(_normalize(part) for part in parts)
 
@@ -89,13 +94,20 @@ def claim_drift(capsule: dict[str, Any]) -> tuple[int, int]:
         for claim in capsule.get(field, []):
             if not str(claim.get("id", "")).startswith(MODEL_CLAIM_PREFIX):
                 continue
-            cited = [
-                str(e.get("excerpt", ""))
+            matching = [
+                e
                 for e in evidence.values()
                 if e["id"] in claim.get("evidence_refs", [])
                 or e.get("knowledge_ref") in claim.get("knowledge_refs", [])
             ]
+            cited = [str(e["excerpt"]) for e in matching if "excerpt" in e]
             total += 1
+            # A claim whose cited evidence has its excerpt omitted by reference
+            # (#106) cannot be checked against the capsule: counted, never flagged
+            # here (the service diagnostics flag against the text the model saw).
+            # A claim that cites nothing at all is still checked, and flagged.
+            if matching and not cited:
+                continue
             if drift_terms(str(claim.get("statement", "")), cited):
                 flagged += 1
     return total, flagged
@@ -162,6 +174,8 @@ def evaluate(
         r["knowledge_ref"]: len(r["body"].encode("utf-8")) for r in corpus["records"]
     }
     per_task: list[dict[str, Any]] = []
+    claims_only: list[float | None] = []
+    omitted_any = False
     for task in corpus["tasks"]:
         result = retrieve(json.loads(json.dumps(task["request"])))
         capsule = result.artifact
@@ -169,6 +183,14 @@ def evaluate(
         expected = task["expected_relevant_refs"]
         recovered = [r for r in refs if r in expected]
         claims, flagged = claim_drift(capsule)
+        omitted_any = omitted_any or any(
+            "excerpt" not in e for e in capsule.get("evidence", [])
+        )
+        claims_only.append(
+            fact_retention(
+                task["critical_facts"], capsule_text(capsule, with_evidence=False)
+            )
+        )
         # The compact form the budget accountant measures (budget.accounting_payload).
         capsule_bytes = len(
             json.dumps(
@@ -213,6 +235,11 @@ def evaluate(
                 "capsule_field_bytes": field_bytes(capsule),
             }
         per_task.append(entry)
+    if omitted_any:
+        # Only reports with excerpts omitted carry this view, so the committed
+        # reports are unchanged: facts found in context and claims alone.
+        for entry, value in zip(per_task, claims_only, strict=True):
+            entry["critical_fact_retention_claims_only"] = value
     with_facts = [t for t in per_task if t["critical_fact_retention"] is not None]
     with_refs = [t for t in per_task if t["recall"] is not None]
     claims = sum(t["model_claims"] for t in per_task)
@@ -229,6 +256,19 @@ def evaluate(
             "relevant_recall": _mean([t["recall"] for t in with_refs]),
             "no_match_accuracy": _mean(
                 [1.0 if t["no_match_correct"] else 0.0 for t in per_task]
+            ),
+            **(
+                {
+                    "critical_fact_retention_claims_only": _mean(
+                        [
+                            t["critical_fact_retention_claims_only"]
+                            for t in per_task
+                            if t["critical_fact_retention_claims_only"] is not None
+                        ]
+                    )
+                }
+                if omitted_any
+                else {}
             ),
             "model_claims": claims,
             "unsupported_claim_rate": round(flagged / claims, 6) if claims else None,

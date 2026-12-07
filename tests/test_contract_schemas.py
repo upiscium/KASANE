@@ -508,3 +508,43 @@ def test_schema_files_are_the_documented_ssot() -> None:
     for document in ("architecture.md", "retrieval-contract.md", "context-capsule.md"):
         text = (ROOT / "docs" / document).read_text(encoding="utf-8")
         assert "SSOT" in text or "single source of truth" in text
+
+
+def test_evidence_by_reference_is_a_valid_capsule_and_the_default_still_has_excerpts(
+    retrieval_request: dict[str, Any], capsule: dict[str, Any]
+) -> None:
+    assert all("excerpt" in e for e in capsule["evidence"])  # the default form
+
+    del capsule["evidence"][0]["excerpt"]
+    retrieval_request["evidence_detail"] = "reference"
+    # The accounting invariant still holds on the smaller payload.
+    measured = len(budgeted_projection(capsule))
+    capsule["budget"]["serialized_bytes"] = capsule["budget"]["used"] = measured
+
+    validate_contract_pair(retrieval_request, capsule)  # additive: still version 0.1
+
+
+@pytest.mark.parametrize("value", ["excerpt", "reference"])
+def test_the_evidence_detail_values_are_accepted(
+    retrieval_request: dict[str, Any], value: str
+) -> None:
+    retrieval_request["evidence_detail"] = value
+
+    REQUEST_VALIDATOR.validate(retrieval_request)
+
+
+@pytest.mark.parametrize("value", ["full", "", None, True, 1])
+def test_other_evidence_detail_values_are_rejected(
+    retrieval_request: dict[str, Any], value: Any
+) -> None:
+    retrieval_request["evidence_detail"] = value
+
+    with pytest.raises(ValidationError):
+        REQUEST_VALIDATOR.validate(retrieval_request)
+
+
+def test_an_excerpt_that_is_present_is_still_bounded(capsule: dict[str, Any]) -> None:
+    capsule["evidence"][0]["excerpt"] = "x" * 513
+
+    with pytest.raises(ValidationError):
+        CAPSULE_VALIDATOR.validate(capsule)

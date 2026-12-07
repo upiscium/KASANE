@@ -53,6 +53,9 @@ class Condition:
     name: str
     plan_uses_task: bool
     excerpt_chars: int
+    # "reference" omits the excerpts of evidence a claim cites (#106); the default
+    # leaves requests, and so the existing reports, exactly as they were.
+    evidence_detail: str = "excerpt"
 
 
 CONDITIONS = (
@@ -61,6 +64,9 @@ CONDITIONS = (
     Condition("task-off-1500", False, 1500),
     Condition("task-on-1500", True, 1500),
 )
+
+# Not run by default: measured on request (`--conditions task-on-512-reference`).
+EXTRA_CONDITIONS = (Condition("task-on-512-reference", True, 512, "reference"),)
 
 ProviderFactory = Callable[[], LLMProvider]
 
@@ -105,16 +111,21 @@ def run_condition(
 
     retries = 0
     consecutive = 0
+    extra: dict[str, Any] = (
+        {"evidence_detail": condition.evidence_detail}
+        if condition.evidence_detail != "excerpt"
+        else {}
+    )
 
     def retrieve(request: dict[str, Any]) -> Any:
         nonlocal retries, consecutive
-        result = service.retrieve({**request, "mode": "thorough"})
+        result = service.retrieve({**request, "mode": "thorough", **extra})
         for _ in range(RETRY_ATTEMPTS - 1):
             if result.diagnostics.fallback_reason != "level2_provider_failure":
                 break
             retries += 1
             sleep(retry_delay)
-            result = service.retrieve({**request, "mode": "thorough"})
+            result = service.retrieve({**request, "mode": "thorough", **extra})
         if result.diagnostics.fallback_reason == "level2_provider_failure":
             consecutive += 1
             if consecutive >= ABORT_AFTER_CONSECUTIVE_FAILURES:
@@ -132,6 +143,7 @@ def run_condition(
         "name": condition.name,
         "plan_uses_task": condition.plan_uses_task,
         "excerpt_chars": condition.excerpt_chars,
+        **extra,
     }
     report["diagnostic_metrics"] = diagnostic_metrics(report["per_task"])
     report["subsets"] = subset_metrics(report["per_task"])
@@ -373,7 +385,10 @@ def main() -> None:
     parser.add_argument("--json-mode", action="store_true", help="send response_format")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument(
-        "--conditions", nargs="+", choices=[c.name for c in CONDITIONS], default=None
+        "--conditions",
+        nargs="+",
+        choices=[c.name for c in (*CONDITIONS, *EXTRA_CONDITIONS)],
+        default=None,
     )
     parser.add_argument("--corpus", type=Path, default=default_root() / "corpus.json")
     parser.add_argument("--output", type=Path, required=True, help="JSON report")
@@ -385,8 +400,15 @@ def main() -> None:
     parser.add_argument("--markdown", type=Path, help="comparison table")
     args = parser.parse_args()
     provider = OpenAICompatibleLLM(args.base_url, args.model, json_mode=args.json_mode)
+    default_names = {c.name for c in CONDITIONS}
     chosen = [
-        c for c in CONDITIONS if args.conditions is None or c.name in args.conditions
+        c
+        for c in (*CONDITIONS, *EXTRA_CONDITIONS)
+        if (
+            c.name in default_names
+            if args.conditions is None
+            else c.name in args.conditions
+        )
     ]
     previous = None
     if args.resume and args.output.exists():

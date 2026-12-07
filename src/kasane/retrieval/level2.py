@@ -63,6 +63,7 @@ def assemble_level2(
     cap = request.budget.max_evidence_items
     candidates = ranked[:cap]
     claim_total = len(composition.claims)
+    reference = request.evidence_detail == "reference"
     # The capsule shows the text the model saw, so claims trace to it.
     # A model window longer than the schema's bound is cut to the stretch of it
     # that is densest in the request's terms, not to its first characters, so the
@@ -87,7 +88,9 @@ def assemble_level2(
                 path=path,
                 excerpts=shown,
             )
-            payload = _payload(base, result, selected_count, claim_total, False)
+            payload = _payload(
+                base, result, selected_count, claim_total, False, reference
+            )
             outcome = "degraded" if payload["status"] == "degraded" else "within_budget"
             capsule, measurement = accountant.finalize(payload, outcome=outcome)
             if measurement.fits and measurement.serialized_bytes <= byte_ceiling:
@@ -104,7 +107,9 @@ def assemble_level2(
             excerpts=shown,
         )
         for claim_limit in range(claim_total, -1, -1):
-            payload = _payload(base, result, selected_count, claim_limit, degraded)
+            payload = _payload(
+                base, result, selected_count, claim_limit, degraded, reference
+            )
             outcome = "degraded" if payload["status"] == "degraded" else "within_budget"
             capsule, measurement = accountant.finalize(payload, outcome=outcome)
             if measurement.fits:
@@ -151,6 +156,7 @@ def _payload(
     selected_count: int,
     claim_limit: int,
     degraded: bool,
+    reference: bool = False,
 ) -> dict[str, Any]:
     composition = result.composition
     assessment = result.assessment
@@ -258,7 +264,36 @@ def _payload(
     else:
         reason = "sufficient"
     payload["retrieval"]["terminal_reason"] = reason
+    if reference:
+        _omit_cited_excerpts(payload)
     return payload
+
+
+def _omit_cited_excerpts(payload: dict[str, Any]) -> None:
+    """Evidence by reference: no excerpt where a model-written claim already carries it.
+
+    The claim cites ``evidence-N``; the caller fetches the record by its logical
+    reference and revision when it wants the source text.  Evidence that no claim
+    cites keeps its excerpt (it is the only content for that record), and so does
+    evidence a conflict item points at: the caller needs both texts to judge it.
+    """
+
+    cited = {
+        ref
+        for field in ("critical_facts", "constraints", "pitfalls")
+        for claim in payload[field]
+        if str(claim.get("id", "")).startswith("l2-")
+        for ref in claim.get("evidence_refs", [])
+    }
+    in_conflict = {
+        ref
+        for item in payload["unresolved"]
+        if item.get("kind") == "conflicting_evidence"
+        for ref in item.get("evidence_refs", [])
+    }
+    for evidence in payload["evidence"]:
+        if evidence["id"] in cited and evidence["id"] not in in_conflict:
+            evidence.pop("excerpt", None)
 
 
 def _claim(

@@ -140,11 +140,16 @@
     "evidence_item": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "knowledge_ref", "excerpt", "provenance"],
+      "required": ["id", "knowledge_ref", "provenance"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "knowledge_ref": {"$ref": "#/$defs/id"},
-        "excerpt": {"type": "string", "minLength": 1, "maxLength": 512},
+        "excerpt": {
+          "description": "Bounded source excerpt. Present on every item unless the request asked for evidence_detail: reference and a Level 2 claim cites this item; then the caller fetches the record by its knowledge reference and revision.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
         "provenance": {
           "type": "object",
           "additionalProperties": false,

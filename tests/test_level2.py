@@ -1088,3 +1088,88 @@ def test_with_a_long_window_the_capsule_keeps_the_supporting_sentence(
     validate_contract("context-capsule.schema.json", capsule)
     assert "409 embedding_space_mismatch" in capsule["evidence"][0]["excerpt"]
     assert len(capsule["evidence"][0]["excerpt"]) <= 512
+
+
+# -- evidence by reference (#106) ----------------------------------------------
+def referenced(**kw: Any) -> dict[str, Any]:
+    return {**request(**kw), "evidence_detail": "reference"}
+
+
+def test_a_reference_capsule_omits_the_excerpts_of_cited_evidence_only(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [plan(), assess(), compose([claim("rotate every 90 days", ["e1"])])]
+    service, _ = thorough(repository, tmp_path, script)
+
+    result = service.retrieve(referenced())
+
+    capsule = result.artifact
+    validate_contract("context-capsule.schema.json", capsule)
+    assert capsule["retrieval"]["level"] == 2
+    by_id = {e["id"]: e for e in capsule["evidence"]}
+    assert "excerpt" not in by_id["evidence-1"]  # cited by the claim
+    assert by_id["evidence-1"]["knowledge_ref"] == "knowledge-1"
+    assert by_id["evidence-1"]["provenance"]["handle"]
+    others = [e for e in capsule["evidence"] if e["id"] != "evidence-1"]
+    assert others and all("excerpt" in e for e in others)  # uncited keep theirs
+    # the claim still points at the evidence it cites
+    assert capsule["critical_facts"][0]["evidence_refs"] == ["evidence-1"]
+
+
+def test_the_default_capsule_still_carries_every_excerpt(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    script = [plan(), assess(), compose([claim("rotate every 90 days", ["e1"])])]
+    service, _ = thorough(repository, tmp_path, script)
+
+    explicit = service.retrieve({**request(), "evidence_detail": "excerpt"})
+
+    assert all("excerpt" in e for e in explicit.artifact["evidence"])
+    assert explicit.artifact["retrieval"]["level"] == 2
+
+
+def test_a_reference_capsule_is_smaller_by_the_omitted_excerpts(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    plain_service, _ = thorough(
+        repository, tmp_path, [plan(), assess(), compose([claim("a", ["e1"])])]
+    )
+    ref_service, _ = thorough(
+        repository, tmp_path, [plan(), assess(), compose([claim("a", ["e1"])])]
+    )
+
+    plain = plain_service.retrieve(request())
+    short = ref_service.retrieve(referenced())
+
+    assert short.diagnostics.serialized_bytes < plain.diagnostics.serialized_bytes
+
+
+def test_evidence_in_a_conflict_keeps_its_excerpt_even_when_cited(
+    repository: VaultRepository,
+) -> None:
+    a, b = "vault://project/service-a/cache-ttl", "vault://project/service-b/cache-ttl"
+    assessment = Assessment(False, (Conflict((a, b), "300 vs 60 seconds"),), ())
+    level0 = Level0RetrievalService(repository)
+    req = parse_retrieval_request(referenced())
+    records = [repository.get_knowledge(r) for r in (a, b)]
+    result = lib_result(
+        records,
+        [ComposedClaim("critical_fact", "ttl differs", ("e1", "e2"))],
+        assessment=assessment,
+    )
+
+    capsule, _, _ = assemble_level2(
+        level0, req, records, result, (0, 2), BudgetAccountant(req, {})
+    )
+
+    assert capsule is not None
+    validate_contract("context-capsule.schema.json", capsule)
+    assert [e["id"] for e in capsule["evidence"]] == ["evidence-1", "evidence-2"]
+    assert all("excerpt" in e for e in capsule["evidence"])  # both sides readable
+
+
+def test_the_request_parser_accepts_and_defaults_the_evidence_detail() -> None:
+    assert parse_retrieval_request(request()).evidence_detail == "excerpt"
+    assert parse_retrieval_request(referenced()).evidence_detail == "reference"
+    with pytest.raises(ValueError, match="evidence_detail"):
+        parse_retrieval_request({**request(), "evidence_detail": "everything"})

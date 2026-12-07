@@ -367,3 +367,37 @@ def test_provider_failures_record_what_failed(tmp_path: Path) -> None:
         result.diagnostics.fallback_detail
         == "ConnectionError: LLM provider unreachable"
     )
+
+
+def test_the_reference_condition_is_extra_and_sends_the_request_field(
+    tmp_path: Path,
+) -> None:
+    from kasane.evaluation.librarian_ab import EXTRA_CONDITIONS
+
+    corpus = load_corpus(CORPUS)
+    (reference,) = EXTRA_CONDITIONS
+    assert reference.name not in {c.name for c in CONDITIONS}
+    assert reference.evidence_detail == "reference"
+
+    report = run_condition(corpus, reference, StandIn(), tmp_path)
+
+    assert report["condition"]["evidence_detail"] == "reference"
+    assert (
+        "evidence_detail"
+        not in run_condition(corpus, CONDITIONS[1], StandIn(), tmp_path / "plain")[
+            "condition"
+        ]
+    )
+    # omitted excerpts: facts are also counted over context and claims alone
+    assert "critical_fact_retention_claims_only" in report["metrics"]
+    answered = [t for t in report["per_task"] if t["diagnostics"]["level"] == 2]
+    assert answered
+
+
+def test_a_plain_run_does_not_grow_the_claims_only_metric(tmp_path: Path) -> None:
+    report = run_condition(load_corpus(CORPUS), CONDITIONS[1], StandIn(), tmp_path)
+
+    assert "critical_fact_retention_claims_only" not in report["metrics"]
+    assert all(
+        "critical_fact_retention_claims_only" not in t for t in report["per_task"]
+    )
