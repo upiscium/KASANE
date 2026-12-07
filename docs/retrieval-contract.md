@@ -2,6 +2,12 @@
 
 The SSOT is [`schemas/retrieval-request.schema.json`](../schemas/retrieval-request.schema.json).
 
+## Evidence detail (Level 2)
+
+Optional `evidence_detail` is `excerpt` (the default) or `reference`. With `excerpt` every evidence item in the capsule carries its excerpt. With `reference` a **Level 2** capsule omits the `excerpt` of evidence that a model-written claim cites: the claim carries the fact, and the caller fetches the record by its knowledge reference and revision when it wants the source text. Evidence that no claim cites, and evidence a `conflicting_evidence` item points at (the caller needs both texts to judge it), keep their excerpts. Levels 0 and 1 write no claims and ignore the field.
+
+The field is additive and optional, so the contract stays v0.1 (as with `min_trust` and `context`): a consumer that reads `excerpt` must tolerate its absence only for requests that ask for `reference`. The trade-off is traceability: with `reference` the caller cannot check a claim against text inside the capsule, and claims can be wrong in ways no automatic check catches (`evaluation/real-docs/README.md`), which is why the default does not change.
+
 ## Caller context
 
 Optional `context` is a flat object of situation facts (for example `language`, `framework`, `task_kind`, `environment`): keys match `[A-Za-z][A-Za-z0-9_.-]{0,63}`, values are a string, integer, boolean, or an array of those. It is matched deterministically against knowledge `applies_when` / `counterconditions` (see [`conditions.md`](conditions.md)) and is never used for ranking. Omitting it is valid; conditional knowledge is then not served.

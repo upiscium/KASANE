@@ -85,3 +85,19 @@ Long bodies (t16-t18) reach retention 0.556 at 1500 characters, the same as the 
 | Level 2 with the query-aware window | 2,098 | 0.844 | 0.979 | 0.029 | 0.889 |
 
 The synthetic records are short, so the window rarely differs from the first characters; the capsule grew by about 100 bytes because each evidence item may now be up to 512 characters (before: 320), retention moved by one task's worth (0.021) in the wrong direction, within the noise of one run per condition, and the drift-flag rate fell. Where the window matters is long records: see `evaluation/real-docs/README.md`. Per Level 2 task the capsule is about 2,130 bytes: evidence 611, `unresolved` 305, `context` 287, claims 430, `budget` 219 (a fixed part), `knowledge_refs` 179; claims average 2.4 per task, so a cap on their number would remove little.
+
+## Evidence by reference (#106)
+
+[`ab-evidence-reference-qwen3-4b-instruct-2507.json`](ab-evidence-reference-qwen3-4b-instruct-2507.json) / [`.md`](ab-evidence-reference-qwen3-4b-instruct-2507.md): `qwen3-4b-instruct-2507`, task on, 512-character window, the same code and corpus, the two conditions run one after the other (`--conditions task-on-512 task-on-512-reference`), no provider failures, single run each. In `reference` mode the capsule omits the excerpt of evidence that a model-written claim cites (request option `evidence_detail: "reference"`, [`docs/context-capsule.md`](../../docs/context-capsule.md)).
+
+| | Mean capsule bytes | Fact retention | Retention over context and claims only | Recall | Drift-flag rate | Level 2 rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Level 0 (baseline) | 1,506 | 0.823 | - | 0.958 | - | - |
+| Level 2, excerpts (default) | 2,085 | 0.844 | - | 0.979 | 0.029 | 0.889 |
+| **Level 2, evidence by reference** | **1,817** | **0.844** | **0.844** | **0.979** | 0.029 | 0.889 |
+
+- **The acceptance criterion of #106 is partly met:** retention (0.844 against 0.823) and recall (0.979 against 0.958) hold, but the capsule is **1,817 bytes against 1,506 for Level 0: not met** (-13% against the default, still 21% above Level 0).
+- Retention does not change because every needle of this corpus is already in the context or the claims (the third column, added for this comparison, counts them without evidence excerpts): the synthetic facts are restated by the claims. On real documents the facts are less often restated (`evaluation/real-docs/README.md`), so this says little about what a caller would keep there.
+- Drift flags are computed by the service against the text the model saw, so they are identical in both modes; they cannot be recomputed from a reference capsule.
+- Where the rest goes (mean over the 16 tasks answered at Level 2, reference mode, from `capsule_field_bytes`): `unresolved` 305, `context` 279, claims 343, `budget` 219 (fixed; Level 0 has it too), `knowledge_refs` 186, evidence 302 (identifiers and provenance handles; no excerpt left on cited items), `retrieval` 80. The evidence and references together are about 370 bytes smaller than Level 0's. The largest remainder is `unresolved`: the model's "missing" search phrases become `No eligible evidence found for: ...` items of 180 to 290 bytes each, up to three per task (checked on t05, t08, t09). The next levers are a cap or a shorter form for those items and for `context`, which restates the claims; neither is done here.
+- Uncited evidence keeps its excerpt in this mode on purpose (it is the only content for that record); in this run it costs little, because the lower-level size ceiling already trims uncited evidence.
