@@ -18,7 +18,7 @@ if [ -e "$stack/compose.yml" ]; then
   exit 1
 fi
 mkdir -p "$stack/app"
-cp "$here/Dockerfile" "$here/compose.yml" "$here/.env.example" "$stack/"
+cp "$here/Dockerfile" "$here/compose.yml" "$here/.env.example" "$here/acceptance.py" "$stack/"
 cp "$repo/pyproject.toml" "$repo/README.md" "$stack/app/"
 cp -r "$repo/src" "$repo/schemas" "$stack/app/"
 find "$stack/app" -name __pycache__ -type d -prune -exec rm -rf {} +

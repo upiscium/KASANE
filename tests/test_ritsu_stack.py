@@ -36,7 +36,7 @@ def stack(tmp_path: Path) -> Path:
 
 
 def test_prepare_stack_copies_files_and_source(stack: Path) -> None:
-    for name in ("compose.yml", "Dockerfile", ".env.example", ".env"):
+    for name in ("compose.yml", "Dockerfile", ".env.example", ".env", "acceptance.py"):
         assert (stack / name).is_file()
     assert (stack / "app" / "pyproject.toml").is_file()
     assert (stack / "app" / "src" / "kasane" / "mcp_server" / "http.py").is_file()
