@@ -780,7 +780,7 @@ def test_responses_carry_a_script_forbidding_csp_and_no_external_resources(
             assert "default-src 'none'" in policy and "script-src" not in policy
             assert "form-action 'self'" in policy and "frame-ancestors 'none'" in policy
             assert response.headers["x-content-type-options"] == "nosniff"
-            assert response.headers["referrer-policy"] == "no-referrer"
+            assert response.headers["referrer-policy"] == "same-origin"
             assert response.headers["cache-control"] == "no-store"
             assert response.headers["x-frame-options"] == "DENY"
         page = (await client.get("/")).text
@@ -1060,5 +1060,118 @@ def test_a_failure_reported_after_the_page_was_rendered_blocks_the_approval(
             service.repository.get_knowledge(REF).status
             is not KnowledgeStatus.CANONICAL
         )
+
+    run_client(make_app(service), scenario)
+
+
+# -- what a browser really sends (#119) --------------------------------------------
+BROWSER = {
+    "Origin": f"http://{HOST}",
+    "Sec-Fetch-Site": "same-origin",
+    "Sec-Fetch-Mode": "navigate",
+}
+
+
+def test_the_headers_declare_a_referrer_policy_that_keeps_the_origin_on_posts(
+    service: TrustService,
+) -> None:
+    """`no-referrer` makes browsers send `Origin: null` on form POSTs: nobody could sign in."""
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        for path in ("/login", "/style.css"):
+            policy = (await client.get(path)).headers["referrer-policy"]
+            assert policy == "same-origin", (path, policy)
+
+    run_client(make_app(service), scenario)
+
+
+def test_a_browser_can_sign_in_approve_reject_and_sign_out(
+    service: TrustService,
+) -> None:
+    to_t2(service)
+    refs = [REF]
+    revision = str(service.repository.get_knowledge(REF).revision)
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        signed_in = await log_in(client, headers=BROWSER)
+        assert signed_in.status_code == 303, signed_in.text
+        page = await client.get("/", headers=BROWSER)
+        csrf = csrf_of(page.text)
+        data = {"csrf": csrf, "ref": refs[0], "revision": revision}
+        rejected_without_reason = await client.post(
+            "/reject", data={**data, "reason": ""}, headers=BROWSER
+        )
+        assert rejected_without_reason.status_code == 303  # flash, nothing written
+        approved = await client.post("/approve", data=data, headers=BROWSER)
+        assert approved.status_code == 303
+        assert service.repository.get_knowledge(REF).status is KnowledgeStatus.CANONICAL
+        out = await client.post("/logout", data={"csrf": csrf}, headers=BROWSER)
+        assert out.status_code == 303
+
+    run_client(make_app(service), scenario)
+
+
+def test_origin_null_and_foreign_origins_stay_refused_everywhere(
+    service: TrustService,
+) -> None:
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        form = await client.get("/login")
+        token = login_token_of(form.text)
+        for origin in ("null", "http://evil.example", f"http://{HOST}.evil.example"):
+            response = await client.post(
+                "/login",
+                data={"login_token": token, "username": USER, "password": PASSWORD},
+                headers={"Origin": origin},
+            )
+            assert response.status_code == 403, origin
+            assert "cross-origin" in response.text
+        assert (await client.get("/")).status_code == 303  # not signed in
+
+    run_client(make_app(service), scenario)
+
+
+def test_the_https_front_end_origin_is_accepted_with_the_forwarded_scheme(
+    service: TrustService,
+) -> None:
+    """Behind the TLS proxy the browser's Origin is https while the app sees http."""
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        headers = {**BROWSER, "Origin": f"https://{HOST}"}
+        assert (await log_in(client, headers=headers)).status_code == 303
+
+    run_client(make_app(service), scenario)
+
+
+def browser_origin_for(policy: str, host: str) -> str:
+    """The Origin a browser sends on a same-origin form POST under ``policy``.
+
+    Fetch standard, "append a request `Origin` header": for a request that is not GET
+    or HEAD the origin is serialized as `null` when the referrer policy is
+    `no-referrer`; otherwise (`same-origin`, `strict-origin`, ...) it is the origin.
+    """
+
+    return "null" if policy == "no-referrer" else f"http://{host}"
+
+
+def test_a_browser_following_the_declared_referrer_policy_can_sign_in(
+    service: TrustService,
+) -> None:
+    """The failure of #119, derived from the server's own header instead of assumed."""
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        form = await client.get("/login")
+        policy = form.headers["referrer-policy"]
+        origin = browser_origin_for(policy, HOST)
+        assert origin != "null", f"Referrer-Policy {policy!r} makes browsers send null"
+        signed_in = await client.post(
+            "/login",
+            data={
+                "login_token": login_token_of(form.text),
+                "username": USER,
+                "password": PASSWORD,
+            },
+            headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"},
+        )
+        assert signed_in.status_code == 303
 
     run_client(make_app(service), scenario)
