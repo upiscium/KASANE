@@ -252,6 +252,60 @@ def test_a_provider_run_in_thorough_mode_reports_diagnostics_and_identity(
     assert report["providers"]["rerank"] == (
         "test:deterministic-reranker / test:hybrid-concepts-v1"
     )
-    levels = {t["diagnostics"]["level"] for t in report["per_task"]}
-    assert levels == {1}  # thorough runs Level 1 on every task
+    assert report["semantic_policy"] == "reorder"
+    # Level 1 runs wherever the lexical stage found something; where it found
+    # nothing (the no-match tasks) Level 0 decides and says so.
+    for task in report["per_task"]:
+        diagnostics = task["diagnostics"]
+        if diagnostics["level"] == 0:
+            assert diagnostics["fallback_reason"] == "level1_no_lexical_candidates"
+            assert not task["selected_refs"]
+        else:
+            assert diagnostics["level"] == 1
+    assert sum(t["diagnostics"]["level"] == 0 for t in report["per_task"]) == 2
     assert all("elapsed_ms" in t["diagnostics"] for t in report["per_task"])
+
+
+@pytest.mark.parametrize(
+    ("real_providers", "explicit", "expected"),
+    [
+        (False, None, "admit"),
+        (True, None, "reorder"),
+        (True, "admit", "admit"),
+        (False, "reorder", "reorder"),
+    ],
+)
+def test_the_semantic_policy_actually_reaches_the_service(
+    real_providers: bool,
+    explicit: str | None,
+    expected: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A silently ignored policy produced a whole invalid measurement (#103)."""
+
+    import kasane.evaluation.caller_load as module
+    from kasane.evaluation.caller_load import level_retriever
+    from kasane.retrieval.fake_embeddings import DeterministicEmbeddingProvider
+    from kasane.retrieval.rerank import DeterministicRerankProvider
+
+    seen: dict[str, object] = {}
+    original = module.Level1RetrievalService
+
+    class Spy(original):  # type: ignore[valid-type, misc]
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, **kwargs)
+            seen["policy"] = self.semantic_policy
+
+    monkeypatch.setattr(module, "Level1RetrievalService", Spy)
+    providers = (
+        (DeterministicEmbeddingProvider(), DeterministicRerankProvider())
+        if real_providers
+        else None
+    )
+
+    level_retriever(
+        load_corpus(CORPUS), 1, tmp_path, providers=providers, semantic_policy=explicit
+    )
+
+    assert seen["policy"] == expected

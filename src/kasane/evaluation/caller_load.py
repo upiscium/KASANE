@@ -267,6 +267,7 @@ def level_retriever(
     *,
     providers: tuple[Any, Any] | None = None,
     mode: str | None = None,
+    semantic_policy: str | None = None,
 ) -> Retrieve:
     """A retrieval callable over a fresh Vault built from the corpus.
 
@@ -291,6 +292,10 @@ def level_retriever(
     level1 = Level1RetrievalService(
         repository,
         semantic_index_path=workspace / "semantic.db",
+        # An explicit provider pair (the real endpoints from the command line):
+        # similarity of unrelated text is positive, so Level 1 reorders the lexical
+        # candidates only (#103). Without one the deterministic fakes keep "admit".
+        semantic_policy=semantic_policy or ("reorder" if providers else "admit"),
         embedding_provider=providers[0]
         if providers
         else DeterministicEmbeddingProvider(),
@@ -310,10 +315,16 @@ def generate_report(
     *,
     providers: tuple[Any, Any] | None = None,
     mode: str | None = None,
+    semantic_policy: str | None = None,
 ) -> dict[str, Any]:
     corpus = load_corpus(corpus_path)
     retrieve = level_retriever(
-        corpus, level, Path(workspace), providers=providers, mode=mode
+        corpus,
+        level,
+        Path(workspace),
+        providers=providers,
+        mode=mode,
+        semantic_policy=semantic_policy,
     )
     # Real providers and non-default modes add timings and fallback reasons:
     # those reports are measurements, not reproducible snapshots.
@@ -321,6 +332,10 @@ def generate_report(
     report["level"] = level
     if providers is not None or mode is not None:
         report["mode"] = mode or ("fast" if level == 0 else "auto")
+    if level == 1 and (providers is not None or semantic_policy is not None):
+        report["semantic_policy"] = semantic_policy or (
+            "reorder" if providers is not None else "admit"
+        )
     if providers is not None:
         report["providers"] = {
             "embedding": f"{providers[0].provider_id} / {providers[0].model_id}",
@@ -335,6 +350,12 @@ def main() -> None:
     parser.add_argument("--level", type=int, choices=(0, 1), default=1)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--mode", choices=("fast", "auto", "thorough"))
+    parser.add_argument(
+        "--semantic-policy",
+        choices=("admit", "reorder"),
+        help="Level 1: admit semantic hits (default with the fakes) or only reorder "
+        "the lexical candidates (default with real providers)",
+    )
     parser.add_argument("--embedding-base-url", help="real Level 1 providers (#99)")
     parser.add_argument("--embedding-model")
     parser.add_argument("--embedding-dialect", choices=("openai", "tsumgi"))
@@ -367,7 +388,12 @@ def main() -> None:
         providers = level1_providers_from_env(env)
     with tempfile.TemporaryDirectory(prefix="kasane-caller-load-") as temp:
         report = generate_report(
-            args.corpus, args.level, temp, providers=providers, mode=args.mode
+            args.corpus,
+            args.level,
+            temp,
+            providers=providers,
+            mode=args.mode,
+            semantic_policy=args.semantic_policy,
         )
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.output:

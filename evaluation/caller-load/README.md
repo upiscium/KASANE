@@ -57,3 +57,20 @@ Reading it:
 - Level 0 stays the better default on this corpus; `auto` only reaches Level 1 when Level 0 asks for it, which is why the committed `auto` numbers are closer to Level 0.
 
 Caveats: 18 tasks, synthetic, one embedding model, rerank documents cut to 300 bytes (the shortened text can hide the discriminating sentence in the long runbooks t16-t18), one run (the provider is deterministic, so repeats would not estimate variance). What would change the picture and was not tried: a native rerank model (a cross-encoder scores relevance, not similarity), a larger rerank document, a task-specific threshold, using Level 1 only to reorder Level 0 candidates (never to add or keep unrelated ones).
+
+## Level 1 reorder policy with a real provider (#103)
+
+The #99 result (Level 1 worse than Level 0, no "no match") came from admitting semantic hits: a real embedding gives unrelated text a positive similarity, so nothing was ever dropped. With `semantic_policy="reorder"` (the default for real providers, `--semantic-policy` on the command line) Level 1 only reorders the candidates the lexical stage (Level 0) found, never adds a record, hands "no match" back to Level 0 (`fallback_reason: level1_no_lexical_candidates`), keeps Level 0's top candidate visible, and gives the reranker the caller's task text together with the query (Level 0 ranks with the task in view; without it the first reorder demoted a record the task had made relevant: t01). Same corpus, provider (TSUMGI `dual-notes-v1`, rerank documents cut to 300 bytes) and mode `thorough` as #99; [`level1-real-reorder-thorough-tsumgi-dual-notes-v1.json`](level1-real-reorder-thorough-tsumgi-dual-notes-v1.json) (a measurement with timings, not a reproducible snapshot; no provider failures in it):
+
+| Condition (18 tasks) | Fact retention | Recall | No-match accuracy | Mean capsule bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Level 0 (committed) | 0.823 | 0.958 | 1.00 | 1,506 |
+| Level 1, real provider, `thorough`, admit (#99) | 0.766 | 0.792 | 0.89 | 1,987 |
+| **Level 1, real provider, `thorough`, reorder** | **0.844** | **0.979** | **1.00** | **1,507** |
+
+- The two no-match tasks (t14, t15) stay no-match: 16 tasks ran Level 1, 2 were answered by Level 0. In the JSON they carry `status: failed` (a truthful no-match *is* a failed capsule, `no_match_correct: true`, `fallback_reason: level1_no_lexical_candidates`) and their two small capsules are part of the mean bytes.
+- The gain over Level 0 is one task: the ambiguous t04 (retention 0.33 to 0.67); the other tasks keep Level 0's facts, in a different order for 8 of them. Without the task text in the rerank query the same run scored 0.781 / 0.917 / 1.00 / 1,487 (t01 lost its TLS record).
+- Mode `auto` ([`level1-real-reorder-auto-tsumgi-dual-notes-v1.json`](level1-real-reorder-auto-tsumgi-dual-notes-v1.json), a separate run without provider failures) gives the same numbers: retention 0.844, recall 0.979, no-match 1.00, 1,502 bytes; Level 1 ran for 6 tasks and Level 0 was enough for 12 (the 2 no-match tasks count among those answered by Level 0).
+- Level 0 stays the cheaper path (0.03 s against several seconds); `auto` reaches Level 1 only when Level 0 asks for it.
+
+Caveats: 18 synthetic tasks, one embedding model, one run (the provider is deterministic, so repeats would not estimate variance), a hand-picked 300-byte rerank document (TSUMGI's 128-token item limit). Whether reorder keeps its advantage on real, larger Vaults is not measured.
