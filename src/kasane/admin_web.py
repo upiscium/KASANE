@@ -213,6 +213,8 @@ def build_web_app(
         origin = request.headers.get("origin")
         if origin is not None:
             host = request.headers.get("host", "").lower()
+            # Both schemes: with TLS terminated by a proxy in front (the advised way to
+            # expose this page) the browser's Origin is https while this app sees http.
             if origin.lower() not in (f"http://{host}", f"https://{host}"):
                 return refuse(403, "cross-origin request refused")
         fetch_site = request.headers.get("sec-fetch-site")
@@ -462,7 +464,7 @@ def build_web_app(
         except TrustRejectedError as error:
             return "error", f"Refused: {error}"
         except (sqlite3.Error, VaultError, OSError):
-            return "error", "The Vault could not be updated; nothing was done."
+            return "error", f"{ref}: the Vault could not be updated; nothing was done."
 
     def action_endpoint(action: str) -> Callable[[Request], Awaitable[Response]]:
         async def endpoint(request: Request) -> Response:
@@ -538,9 +540,14 @@ def run_web(
     names = extra or default_allowed_hosts(host, port)
     token = new_token()
     app = build_web_app(service, token, allowed_hosts=names)
+    scheme_note = (
+        " (this page speaks plain HTTP: reach it through your TLS front end, https://)"
+        if not is_loopback(host)
+        else ""
+    )
     print(
-        f"kasane-admin web: open http://{names[0]}/login and enter this token "
-        f"(shown once, valid until this process stops):\n{token}",
+        f"kasane-admin web: open http://{names[0]}/login{scheme_note} and enter this "
+        f"token (shown once, valid until this process stops):\n{token}",
         file=sys.stderr,
         flush=True,
     )

@@ -760,3 +760,30 @@ def test_trust_rejected_errors_stay_value_errors_for_the_cli() -> None:
     # `kasane-admin` turns ValueError subclasses into a message and exit 1.
     assert issubclass(ChangedSinceShownError, TrustRejectedError)
     assert issubclass(TrustRejectedError, ValueError)
+
+
+def test_a_failure_reported_after_the_page_was_rendered_blocks_the_approval(
+    service: TrustService,
+) -> None:
+    to_t2(service)
+    shown = str(service.repository.get_knowledge(REF).revision)
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        csrf = await sign_in(client)
+        # After rendering: a third user reports a failure (the revision does not change).
+        service.signal(
+            signal("outcome", REF, outcome="failure", note="broke in production"),
+            agent("late-user", "someone-else"),
+        )
+        assert str(service.repository.get_knowledge(REF).revision) == shown
+        await client.post(
+            "/approve", data={"csrf": csrf, "ref": REF, "revision": shown}
+        )
+        flash = (await client.get("/")).text
+        assert "Refused:" in flash and "not approval-eligible" in flash
+        assert (
+            service.repository.get_knowledge(REF).status
+            is not KnowledgeStatus.CANONICAL
+        )
+
+    run_client(make_app(service), scenario)
