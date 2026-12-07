@@ -86,11 +86,16 @@ CSP = (
     "default-src 'none'; style-src 'self'; form-action 'self'; "
     "base-uri 'none'; frame-ancestors 'none'"
 )
+# Referrer-Policy: not `no-referrer`: with it a browser sends `Origin: null` on a
+# same-origin form POST (Fetch standard), which the origin check below must refuse
+# (sandboxed and cross-site pages send `null` too), so no browser could sign in
+# (#119). `same-origin` keeps the real Origin on our own POSTs and sends nothing to
+# other sites.
 SECURITY_HEADERS = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
 
