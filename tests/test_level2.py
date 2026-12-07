@@ -16,7 +16,7 @@ from kasane.retrieval.budget import BudgetAccountant
 from kasane.retrieval.excerpt import best_window
 from kasane.retrieval.fake_embeddings import DeterministicEmbeddingProvider
 from kasane.retrieval.fake_llm import ScriptedLLMProvider
-from kasane.retrieval.level2 import assemble_level2
+from kasane.retrieval.level2 import MISSING_NOTE_CHARS, assemble_level2
 from kasane.retrieval.librarian import (
     Assessment,
     Candidate,
@@ -355,8 +355,9 @@ def test_missing_information_is_reported_and_marks_the_reason(
     capsule, _ = assemble(repository, [TLS], [], assessment=assessment)
 
     assert capsule is not None
-    item = next(u for u in capsule["unresolved"] if u["id"] == "missing-1")
+    item = next(u for u in capsule["unresolved"] if u["id"] == "missing")
     assert "rotation of ssh keys" in item["question"]
+    assert item["kind"] == "insufficient_evidence"
     assert capsule["retrieval"]["terminal_reason"] == "insufficient_evidence"
 
 
@@ -1173,3 +1174,108 @@ def test_the_request_parser_accepts_and_defaults_the_evidence_detail() -> None:
     assert parse_retrieval_request(referenced()).evidence_detail == "reference"
     with pytest.raises(ValueError, match="evidence_detail"):
         parse_retrieval_request({**request(), "evidence_detail": "everything"})
+
+
+LONG_HANDLES = (
+    (
+        "specific instructions on how to retry failed requests, including conditions, "
+        "number of retries, backoff strategy, and handling of non-idempotent requests"
+    ),
+    "information on how to handle database migrations in the context of a release alert",
+    "timeframe or conditions for initiating a rollback",
+)
+
+
+def test_several_long_handles_become_one_short_note(
+    repository: VaultRepository,
+) -> None:
+    assessment = Assessment(False, (), LONG_HANDLES)
+
+    capsule, _ = assemble(repository, [TLS], [], assessment=assessment)
+
+    assert capsule is not None
+    validate_contract("context-capsule.schema.json", capsule)
+    items = [u for u in capsule["unresolved"] if u["id"].startswith("missing")]
+    assert [u["id"] for u in items] == ["missing"]  # one item, not one per handle
+    note = items[0]["question"]
+    assert note.startswith("No eligible evidence found for: ")
+    assert len(note) <= MISSING_NOTE_CHARS
+    # every handle is still recognisable by its first words, and cut with an ellipsis
+    assert "specific instructions on how to retry" in note
+    assert "information on how to handle database" in note
+    assert "timeframe or conditions for initiating a" in note
+    assert note.count("\u2026") == 3  # all three are over 48 characters
+    # the signal is the same as before: status reason and terminal reason
+    assert capsule["retrieval"]["terminal_reason"] == "insufficient_evidence"
+
+
+def test_the_note_is_much_smaller_than_one_item_per_handle(
+    repository: VaultRepository,
+) -> None:
+    import json
+
+    assessment = Assessment(False, (), LONG_HANDLES)
+    capsule, _ = assemble(repository, [TLS], [], assessment=assessment)
+    assert capsule is not None
+    item = next(u for u in capsule["unresolved"] if u["id"] == "missing")
+
+    new_size = len(json.dumps(item, separators=(",", ":")))
+    old_size = sum(
+        len(
+            json.dumps(
+                {
+                    "id": f"missing-{n}",
+                    "kind": "insufficient_evidence",
+                    "question": f"No eligible evidence found for: {handle}",
+                    "knowledge_refs": [],
+                    "evidence_refs": [],
+                },
+                separators=(",", ":"),
+            )
+        )
+        for n, handle in enumerate(LONG_HANDLES, start=1)
+    )
+    assert new_size < old_size / 2
+
+
+def test_shorten_cuts_at_a_word_and_never_exceeds_the_limit() -> None:
+    from kasane.retrieval.level2 import shorten
+
+    assert shorten("short", 20) == "short"
+    cut = shorten("alpha beta gamma delta epsilon", 18)
+    assert cut == "alpha beta gamma\u2026" and len(cut) <= 18
+    no_space = shorten("x" * 100, 10)  # no word boundary to cut at
+    assert len(no_space) == 10 and no_space.endswith("\u2026")
+    assert shorten("  many   spaces \n here ", 50) == "many spaces here"
+
+
+def test_one_missing_handle_is_a_single_short_item(
+    repository: VaultRepository,
+) -> None:
+    capsule, _ = assemble(
+        repository, [TLS], [], assessment=Assessment(False, (), (LONG_HANDLES[0],))
+    )
+
+    assert capsule is not None
+    (item,) = [u for u in capsule["unresolved"] if u["id"] == "missing"]
+    assert len(item["question"]) <= MISSING_NOTE_CHARS
+    assert item["question"].endswith("\u2026")
+
+
+def test_the_run_log_keeps_the_full_handles_that_the_capsule_shortens(
+    repository: VaultRepository, tmp_path: Path
+) -> None:
+    long_handle = LONG_HANDLES[0]
+    service, _, log = logged(
+        repository,
+        tmp_path,
+        [plan(), assess(False, missing=[long_handle]), compose([claim("rotate")])],
+    )
+
+    result = service.retrieve(request())
+
+    (record,) = log.records()
+    assert record["assessment"]["missing"] == [long_handle]  # whole, not cut
+    (item,) = [u for u in result.artifact["unresolved"] if u["id"] == "missing"]
+    assert len(item["question"]) < len(long_handle)
+    assert long_handle not in item["question"]

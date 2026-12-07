@@ -20,7 +20,7 @@ A Context Capsule is the primary Agent-facing, task-scoped retrieval artifact. I
 
 Claim `knowledge_refs` and `evidence_refs` resolve within the capsule. Evidence points to one `vault://` knowledge identity and records a source type plus opaque provenance handle. Handles may be resolved by an authorized future system, but physical storage keys are never public identity.
 
-Conflicting evidence is represented rather than flattened: a `conflicting_evidence` unresolved item cites at least two evidence handles. `insufficient_evidence` may have no evidence handles and is the truthful result when support is absent.
+Conflicting evidence is represented rather than flattened: a `conflicting_evidence` unresolved item cites at least two evidence handles. `insufficient_evidence` may have no evidence handles and is the truthful result when support is absent. A Level 2 capsule reports what the Librarian could not find as one short `insufficient_evidence` item with the id `missing` (at most 200 characters; the model's search handles are shortened, the full text is in the run log), not one item per handle (#112).
 
 ## Evidence by reference (opt-in)
 

@@ -117,6 +117,39 @@ def assemble_level2(
     return None, None, 0
 
 
+MISSING_PREFIX = "No eligible evidence found for: "
+MISSING_HANDLE_CHARS = 48
+MISSING_NOTE_CHARS = 200
+
+
+def shorten(text: str, limit: int) -> str:
+    """At most ``limit`` characters, cut at a word boundary, ``…`` when cut.
+
+    Whitespace is normalised first; an empty (or blank) input gives ``""`` (the
+    callers never pass one: handles are validated to be non-empty upstream).
+    """
+
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    boundary = cut.rfind(" ")
+    if boundary >= limit // 2:
+        cut = cut[:boundary]
+    return cut.rstrip(" ,;:.-") + "\u2026"
+
+
+def missing_note(handles: tuple[str, ...]) -> str:
+    """The capsule's note for what the Librarian could not find.
+
+    Every handle is shortened and the whole note is bounded, so its size does not
+    depend on how verbosely the model phrased what it missed.
+    """
+
+    shown = "; ".join(shorten(handle, MISSING_HANDLE_CHARS) for handle in handles)
+    return MISSING_PREFIX + shorten(shown, MISSING_NOTE_CHARS - len(MISSING_PREFIX))
+
+
 def _select_evidence(
     ranked: list[Any], result: LibrarianResult
 ) -> tuple[list[Any], LibrarianResult, int]:
@@ -207,12 +240,15 @@ def _payload(
                 "evidence_refs": [],
             }
         )
-    for number, missing in enumerate(assessment.missing, start=1):
+    if assessment.missing:
+        # One short note, not one long item per handle: the caller needs to know
+        # that something was not found, not the model's wording of every search
+        # handle.  The full handles stay in the run log (#112).
         unresolved.append(
             {
-                "id": f"missing-{number}",
+                "id": "missing",
                 "kind": "insufficient_evidence",
-                "question": f"No eligible evidence found for: {missing}"[:4096],
+                "question": missing_note(assessment.missing),
                 "knowledge_refs": [],
                 "evidence_refs": [],
             }
