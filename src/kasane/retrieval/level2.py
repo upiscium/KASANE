@@ -196,6 +196,27 @@ _EXACT_WORDS = frozenset(
 )
 
 
+# Japanese and Chinese have no spaces to find negation or scope words by, so a
+# sentence that holds one of these markers must find the same marker in the
+# claims or it stays (a different CJK sentence can share most character pairs).
+_CJK_MARKERS = (
+    "ない", "ず", "ぬ", "禁止", "不", "非", "無", "未", "否", "別", "以外",
+    "のみ", "だけ", "限り", "必ず", "すべて", "全て", "全ての", "各", "毎",
+    "ただし", "除く", "なし", "べき", "てはならない",
+)  # fmt: skip
+_ANY_NUMBER = re.compile(r"\d+(?:[.:,]\d+)*")
+
+
+def _guards(text: str) -> set[str]:
+    """Numbers (also inside words such as ``v2``) and CJK markers in ``text``."""
+
+    folded = text.casefold()
+    found = set(_ANY_NUMBER.findall(folded))
+    if _CJK.search(folded):
+        found.update(marker for marker in _CJK_MARKERS if marker in folded)
+    return found
+
+
 def _terms(text: str) -> set[str]:
     """Comparable terms: words cut to five letters (so rotate/rotated/rotation
     meet), numbers whole, and character pairs for Japanese and Chinese."""
@@ -224,7 +245,9 @@ def condense_context(context: str, claim_statements: list[str]) -> str:
 
     if not claim_statements:
         return context
-    covered = _terms(" ".join(claim_statements))
+    claims_text = " ".join(claim_statements)
+    covered = _terms(claims_text)
+    covered_guards = _guards(claims_text)
     kept: list[str] = []
     for sentence in _SENTENCE_END.split(context):
         sentence = sentence.strip()
@@ -238,6 +261,7 @@ def condense_context(context: str, claim_statements: list[str]) -> str:
         redundant = (
             bool(terms)
             and exact <= covered
+            and _guards(sentence) <= covered_guards
             and len(terms & covered) >= CONTEXT_COVERED_SHARE * len(terms)
         )
         if not redundant:

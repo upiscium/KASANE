@@ -1354,6 +1354,26 @@ def test_japanese_sentences_are_compared_by_character_pairs() -> None:
     assert kept == "秘密鍵を再利用してはならない。"
 
 
+def test_a_japanese_sentence_with_a_negation_the_claims_lack_is_kept() -> None:
+    # Almost every character pair is shared, but only the context says "ない".
+    context = "証明書は90日ごとに更新しない。"
+
+    kept = condense_context(context, ["証明書は90日ごとに更新する"])
+
+    assert kept == context
+
+
+def test_a_japanese_sentence_whose_markers_the_claims_carry_is_dropped() -> None:
+    context = "証明書は90日ごとに更新しない。"
+
+    assert condense_context(context, ["証明書は90日ごとに更新しない"]) == ""
+
+
+def test_a_number_inside_a_word_must_be_carried_by_the_claims() -> None:
+    assert condense_context("Use v2 now.", ["Use v1 now"]) == "Use v2 now."
+    assert condense_context("Use v2 now.", ["Use v2 now"]) == ""
+
+
 def test_the_capsule_context_drops_what_the_claims_say(
     repository: VaultRepository,
 ) -> None:
