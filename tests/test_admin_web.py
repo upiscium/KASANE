@@ -250,7 +250,7 @@ def test_the_session_cookie_is_secure_over_https_or_when_asked(
         # The nonce cookie is Secure too, so a plain-http client (like a browser)
         # does not send it back by itself: replay it by hand.
         form = await client.get("/login")
-        nonce = form.headers["set-cookie"].split(";")[0]
+        nonce = _login_cookie_header(form).split(";")[0]
         good = await client.post(
             "/login",
             data={
@@ -272,7 +272,7 @@ def _login_cookie_header(response: httpx2.Response) -> str:
         h for h in response.headers.get_list("set-cookie") if "kasane_admin_login" in h
     ]
     assert len(headers) == 1, headers
-    return headers[0].lower()
+    return headers[0]
 
 
 def test_the_login_nonce_cookie_is_secure_exactly_when_the_session_cookie_is(
@@ -280,22 +280,22 @@ def test_the_login_nonce_cookie_is_secure_exactly_when_the_session_cookie_is(
 ) -> None:
     async def https(client: httpx2.AsyncClient) -> None:
         form = await client.get("/login")
-        assert "secure" in _login_cookie_header(form)
+        assert "secure" in _login_cookie_header(form).lower()
         failed = await log_in(client, password="not-the-password-at-all")
         assert failed.status_code == 401
-        assert "secure" in _login_cookie_header(failed)
+        assert "secure" in _login_cookie_header(failed).lower()
 
     run_client(make_app(service), https, scheme="https")
 
     async def forced(client: httpx2.AsyncClient) -> None:
-        assert "secure" in _login_cookie_header(await client.get("/login"))
+        assert "secure" in _login_cookie_header(await client.get("/login")).lower()
 
     run_client(make_app(service, secure_cookies=True), forced)
 
     async def plain(client: httpx2.AsyncClient) -> None:
         form = await client.get("/login")
-        assert "secure" not in _login_cookie_header(form)
-        assert "httponly" in _login_cookie_header(form)
+        assert "secure" not in _login_cookie_header(form).lower()
+        assert "httponly" in _login_cookie_header(form).lower()
 
     run_client(make_app(service), plain)
 
