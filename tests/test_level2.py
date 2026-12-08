@@ -1412,6 +1412,15 @@ def test_negation_polarity_is_kept() -> None:
     )
 
 
+def test_a_tie_between_claims_does_not_depend_on_their_order() -> None:
+    sentence = "Keys rotate during backups."
+    plain = "Keys rotate during backups"
+    negating = "Keys do not rotate during backups don"
+
+    for claims in ([plain, negating], [negating, plain]):
+        assert condense_context(sentence, claims) == sentence
+
+
 def test_words_sharing_five_letters_are_not_told_apart_by_design() -> None:
     # Decision (#130): the five-letter stem is what lets rotate/rotated/rotation
     # meet; the price is that "private" and "privacy" collide.  A collision can

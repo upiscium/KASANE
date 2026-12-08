@@ -321,7 +321,12 @@ def condense_context(context: str, claim_statements: list[str]) -> str:
         exact = {t for t in terms if _NUMBER.fullmatch(t) or t in _EXACT_WORDS}
         # The claim that says most of this sentence must not negate where the
         # sentence does not (the sentence would contradict it, not repeat it).
-        closest = max(claim_terms, key=lambda claim: len(claim & terms))
+        # A tie goes to the claim that negates (so the order of the claims does not
+        # decide whether the sentence is kept).
+        closest = max(
+            claim_terms,
+            key=lambda claim: (len(claim & terms), len(claim & _NEGATIONS)),
+        )
         redundant = (
             bool(terms)
             and exact <= covered
