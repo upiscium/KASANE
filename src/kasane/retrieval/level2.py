@@ -10,6 +10,7 @@ information are reported as unresolved items, never resolved.
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -117,6 +118,157 @@ def assemble_level2(
     return None, None, 0
 
 
+# A context sentence is dropped when at least this share of its terms already
+# appears in the capsule's claims (#117).
+CONTEXT_COVERED_SHARE = 0.6
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[\u3002\uff01\uff1f])")
+_NUMBER = re.compile(r"\d+(?:[.:,]\d+)*")  # 3.5, 02:00, 1,000 stay whole
+_WORD = re.compile(r"\d+(?:[.:,]\d+)*|\w+")
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+_STOP_TERMS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "are",
+        "was",
+        "were",
+        "but",
+        "with",
+        "that",
+        "this",
+        "from",
+        "have",
+        "has",
+        "had",
+        "will",
+        "would",
+        "should",
+        "can",
+        "its",
+        "their",
+        "there",
+        "than",
+        "then",
+        "when",
+        "which",
+        "while",
+        "into",
+        "onto",
+        "over",
+        "per",
+        "via",
+        "our",
+        "your",
+        "you",
+    }
+)
+
+
+# Negations and scope words are compared exactly: "do not rotate" or "only on
+# Friday" must not count as covered by "rotate" or "on Friday".
+_EXACT_WORDS = frozenset(
+    {
+        "only",
+        "unless",
+        "except",
+        "always",
+        "must",
+        "may",
+        "all",
+        "any",
+        "each",
+        "every",
+        "no",
+        "not",
+        "never",
+        "none",
+        "nor",
+        "without",
+        "cannot",
+        "don",
+        "doesn",
+        "isn",
+        "aren",
+        "won",
+        "wasn",
+    }
+)
+
+
+# Japanese and Chinese have no spaces to find negation or scope words by, so a
+# sentence that holds one of these markers must find the same marker in the
+# claims or it stays (a different CJK sentence can share most character pairs).
+_CJK_MARKERS = (
+    "ない", "ず", "ぬ", "禁止", "不", "非", "無", "未", "否", "別", "以外",
+    "のみ", "だけ", "限り", "必ず", "すべて", "全て", "全ての", "各", "毎",
+    "ただし", "除く", "なし", "べき", "てはならない",
+)  # fmt: skip
+_ANY_NUMBER = re.compile(r"\d+(?:[.:,]\d+)*")
+
+
+def _guards(text: str) -> set[str]:
+    """Numbers (also inside words such as ``v2``) and CJK markers in ``text``."""
+
+    folded = text.casefold()
+    found = set(_ANY_NUMBER.findall(folded))
+    if _CJK.search(folded):
+        found.update(marker for marker in _CJK_MARKERS if marker in folded)
+    return found
+
+
+def _terms(text: str) -> set[str]:
+    """Comparable terms: words cut to five letters (so rotate/rotated/rotation
+    meet), numbers whole, and character pairs for Japanese and Chinese."""
+
+    found: set[str] = set()
+    for word in _WORD.findall(text.casefold()):
+        if _CJK.search(word):
+            found.update(word[i : i + 2] for i in range(len(word) - 1))
+        elif _NUMBER.fullmatch(word) or word in _EXACT_WORDS:
+            found.add(word)
+        elif len(word) >= 3 and word not in _STOP_TERMS:
+            found.add(word[:5])
+    return found
+
+
+def condense_context(context: str, claim_statements: list[str]) -> str:
+    """The context without the sentences the claims already say (#117).
+
+    Deterministic, not a prompt change: the Librarian's synthesis often restates
+    its claims, and the caller reads both.  A sentence is dropped only when most
+    of its terms (and all of its numbers) occur in the claims shown; a sentence
+    with anything new stays whole.  With no claims, nothing is dropped.  When
+    every sentence is covered the context is empty (the schema allows it): the
+    claims, with their citations, are the synthesis.
+    """
+
+    if not claim_statements:
+        return context
+    claims_text = " ".join(claim_statements)
+    covered = _terms(claims_text)
+    covered_guards = _guards(claims_text)
+    kept: list[str] = []
+    for sentence in _SENTENCE_END.split(context):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        terms = _terms(sentence)
+        # Numbers, negations and scope words must be carried by the claims: a
+        # sentence that says "not", "only" or "24" where the claims do not is
+        # not a repeat.
+        exact = {t for t in terms if _NUMBER.fullmatch(t) or t in _EXACT_WORDS}
+        redundant = (
+            bool(terms)
+            and exact <= covered
+            and _guards(sentence) <= covered_guards
+            and len(terms & covered) >= CONTEXT_COVERED_SHARE * len(terms)
+        )
+        if not redundant:
+            kept.append(sentence)
+    return " ".join(kept)
+
+
 MISSING_PREFIX = "No eligible evidence found for: "
 MISSING_HANDLE_CHARS = 48
 MISSING_NOTE_CHARS = 200
@@ -195,7 +347,6 @@ def _payload(
     assessment = result.assessment
     assert composition is not None and assessment is not None
     payload = copy.deepcopy(base)
-    payload["context"] = composition.context
     kept = 0
     lost_with_evidence = 0
     for claim in composition.claims[:claim_limit]:
@@ -206,6 +357,14 @@ def _payload(
         kept += 1
         payload[_CLAIM_FIELD[claim.kind]].append(added)
     dropped_by_budget = len(composition.claims) - claim_limit
+    payload["context"] = condense_context(
+        composition.context,
+        [
+            str(claim["statement"])
+            for field in _CLAIM_FIELD.values()
+            for claim in payload[field]
+        ],
+    )
 
     unresolved: list[dict[str, Any]] = payload["unresolved"]
     refs = {c.knowledge_ref: i for i, c in enumerate(result.candidates, start=1)}

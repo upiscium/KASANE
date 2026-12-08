@@ -88,3 +88,19 @@ The capsule's note for what the Librarian could not find is now one short item (
 No regression: the absence claims, the expected-document rate and the retention did not get worse. The differences in retention (0.5 to 0.6), in the answered count (9 to 10) and in the mean bytes (+55; one more question was answered at Level 2, and a Level 2 capsule is larger than the Level 0 one it replaces) are the run-to-run variation of the 4B that this README already notes; they are not an effect of the change. Real-document capsules are dominated by the evidence (about 4 KB), so a saving of 100-250 bytes in `unresolved` is below that noise here.
 
 The same pair of runs with `qwen3.8-27b` ([before](report-before-shorten-unresolved-qwen3.8-27b.json), [after](report-shorten-unresolved-qwen3.8-27b.json); a first attempt of the "after" run was discarded because another job was using the same model on the gateway and every question hit the 30 s deadline): the two runs are identical in everything that matters: fact retention 0.750 and 0.750, expected document 0.909 and 0.909, all 11 questions answered at Level 2 in both, 41 claims with 2 drift flags in both, no absence claim beyond the true one; the mean capsule is 3,649 bytes before and 3,610 after (-39: on these questions the Librarian listed few missing handles).
+
+## After condensing the context (#117)
+
+`condense_context` leaves out context sentences that the claims already say (`evaluation/caller-load/AB.md`, "Context without the claims' repeats"). Same 11 questions, one run per model ([4B](report-condense-context-qwen3-4b-instruct-2507.json), [27B](report-condense-context-qwen3.8-27b.json)); "before" is the committed #112 report for the 27B ([report-shorten-unresolved-qwen3.8-27b.json](report-shorten-unresolved-qwen3.8-27b.json)) and, for the 4B, a run of `main` made the same day.
+
+| | 27B before | 27B after | 4B before (same day) | 4B after |
+| --- | ---: | ---: | ---: | ---: |
+| Fact retention | 0.750 | 0.750 | 0.500 | 0.600 |
+| Expected document among the refs | 0.909 | 0.909 | 0.636 | 0.636 |
+| Mean capsule bytes | 3,610 | 3,365 | 4,259 | 4,152 |
+| Answered by Level 2 | 11 | 11 | 9 | 10 |
+| Model claims / drift-flag rate | 41 / 0.049 | 41 / 0.049 | 29 / 0.172 | 33 / 0.091 |
+
+- **27B: the same answers, 7% smaller.** All 11 per-question retentions are identical, the claims and drift flags are unchanged, and the four absence-style claims ("does not specify ...") are present in both reports. Each question's capsule is 100-370 bytes smaller.
+- **4B: not comparable.** The small model's output differs between runs even at temperature 0 (10 answered against 9, 33 claims against 29), so the 0.5 to 0.6 and 4,259 to 4,152 differences are mostly the model, not the change. Nothing in the 4B run shows a regression, and nothing shows a gain either.
+- The run log keeps the model's full context; only the capsule's is condensed.
