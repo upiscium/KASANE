@@ -350,7 +350,11 @@ def build_web_app(
         return HTMLResponse(text, status_code=status)
 
     def login_page(
-        nonce: str, message: str | None = None, *, status: int = 200
+        request: Request,
+        nonce: str,
+        message: str | None = None,
+        *,
+        status: int = 200,
     ) -> HTMLResponse:
         note = f'<p class="flash-error">{esc(message)}</p>' if message else ""
         response = page(
@@ -377,6 +381,7 @@ def build_web_app(
             max_age=LOGIN_FORM_SECONDS,
             httponly=True,
             samesite="strict",
+            secure=state.secure_cookies or request.url.scheme == "https",
             path="/login",
         )
         return response
@@ -495,7 +500,7 @@ def build_web_app(
         denied = check_host(request)
         if denied is not None:
             return denied
-        return login_page(new_nonce())
+        return login_page(request, new_nonce())
 
     async def login(request: Request) -> Response:
         denied = check_host(request) or check_origin(request)
@@ -526,7 +531,10 @@ def build_web_app(
             state.record_failure(address)
             # The same answer for a wrong user name and a wrong password.
             return login_page(
-                new_nonce(), "That user name or password is not right.", status=401
+                request,
+                new_nonce(),
+                "That user name or password is not right.",
+                status=401,
             )
         state.clear_failures(address)
         session_id, _ = state.new_session()
