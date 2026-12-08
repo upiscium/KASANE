@@ -62,6 +62,28 @@ def test_scrypt_parameters_that_need_too_much_memory_are_refused() -> None:
     with pytest.raises(CredentialsError, match="too much memory"):
         ScryptParams(n=2**20, r=16, p=1).validate()
     ScryptParams(n=2**15, r=8, p=1).validate()
+    ScryptParams().validate()  # the default fits the cap
+
+
+def test_the_default_cost_is_the_owasp_minimum() -> None:
+    assert (ScryptParams().n, ScryptParams().r, ScryptParams().p) == (2**17, 8, 1)
+
+
+def test_a_file_written_with_the_old_cost_still_verifies_and_is_replaced_by_a_new_one(
+    tmp_path: Path,
+) -> None:
+    old = ScryptParams(n=2**15, r=8, p=1)
+    path = tmp_path / "vault.admin-web.json"
+    write_credentials(path, make_credentials("operator", PASSWORD, params=old))
+
+    loaded = load_credentials(path)
+    assert loaded.params == old
+    assert verify(loaded, "operator", PASSWORD)
+    assert not verify(loaded, "operator", PASSWORD + "x")
+
+    # Setting the password again (web-password) writes the current default.
+    write_credentials(path, make_credentials("operator", PASSWORD))
+    assert load_credentials(path).params == ScryptParams()
 
 
 def test_the_hash_is_salted_and_never_contains_the_password() -> None:
