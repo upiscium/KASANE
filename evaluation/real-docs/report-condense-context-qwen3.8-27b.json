@@ -1,0 +1,838 @@
+{
+  "corpus": {
+    "dropped_short": 58,
+    "sections": 507,
+    "truncated_at_cap": 8
+  },
+  "dataset_version": "tsumgi-docs-1",
+  "level0": {
+    "per_question": [
+      {
+        "capsule_bytes": 2825,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 38.7,
+        "expected_file_hit": true,
+        "fact_retention": 0.5,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q01-dev-mode-drain",
+        "refs": [
+          "vault://project/tsumgi/hardware-e2e/what-the-harness-does",
+          "vault://project/tsumgi/borrowable-worker/development-mode-contract",
+          "vault://project/tsumgi/nix/borrowable-development-gpu"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2790,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 20.4,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q02-drain-timeout",
+        "refs": [
+          "vault://project/tsumgi/borrowable-worker/tsumgi-development",
+          "vault://project/tsumgi/runtime-strata/provider-settings",
+          "vault://project/tsumgi/hardware-e2e/what-the-harness-does"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2820,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 21.0,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q03-embedding-fields",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-embedding-gateway",
+          "vault://project/tsumgi/executor-contract/2-generic-request",
+          "vault://project/tsumgi/runtime-llama-cpp/dedicated-embedding-mode"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2945,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 23.0,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q04-space-mismatch",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-embedding-gateway",
+          "vault://project/tsumgi/admin-console/first-run-setup-no-hash-in-the-config",
+          "vault://project/tsumgi/dual-resident-embedding-decision/outstanding-acceptance-gates"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2904,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 22.0,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q05-decision-authority",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-decision-gateway",
+          "vault://project/tsumgi/opencode-chat-acceptance/what-pass-means",
+          "vault://project/tsumgi/decision-d1-3b-gpu-deployment/limitations-and-failure-handling"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2769,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 21.0,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q06-stale-lease",
+        "refs": [
+          "vault://project/tsumgi/control-plane/lease-fencing",
+          "vault://project/tsumgi/protocol-v1/fenced-terminal-operations",
+          "vault://project/tsumgi/worker-contract/why-both-vram-values-exist"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2793,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 22.1,
+        "expected_file_hit": true,
+        "fact_retention": 0.3333333333333333,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q07-heartbeat-ttl",
+        "refs": [
+          "vault://project/tsumgi/control-plane/heartbeat-and-ttl",
+          "vault://project/tsumgi/worker-liveness/cadence",
+          "vault://project/tsumgi/worker-offline-recovery/recovery-eligibility"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2748,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 21.6,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q08-ollama-attach",
+        "refs": [
+          "vault://project/tsumgi/runtime-ollama/local-endpoint-ownership",
+          "vault://project/tsumgi/runtime-llama-cpp/server",
+          "vault://project/tsumgi/runtime-ollama/failure-behavior"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2589,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 23.9,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q09-single-gpu",
+        "refs": [
+          "vault://project/tsumgi/runtime-ollama/single-gpu",
+          "vault://project/tsumgi/runtime-ollama/multi-gpu",
+          "vault://project/tsumgi/runtime-compatibility/ollama"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2752,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 21.9,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q10-enrollment",
+        "refs": [
+          "vault://project/tsumgi/host-migration/steps",
+          "vault://project/tsumgi/host-contract/8-enrollment-sequence",
+          "vault://project/tsumgi/control-plane/gpu-ownership"
+        ],
+        "status": "degraded"
+      },
+      {
+        "capsule_bytes": 2768,
+        "claims": [],
+        "claims_drift_flagged": 0,
+        "claims_total": 0,
+        "elapsed_ms": 19.1,
+        "expected_file_hit": false,
+        "fact_retention": null,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 0,
+        "llm_calls": 0,
+        "question_id": "q11-no-match",
+        "refs": [
+          "vault://project/tsumgi/installation/supported-installation-paths",
+          "vault://project/tsumgi/architecture/8-non-goals",
+          "vault://project/tsumgi/host-contract/7-secret-and-configuration-requirements"
+        ],
+        "status": "degraded"
+      }
+    ],
+    "summary": {
+      "drift_flag_rate": null,
+      "expected_file_hit_rate": 0.909091,
+      "fact_retention": 0.483333,
+      "fallbacks": {},
+      "level2_answers": 0,
+      "mean_capsule_bytes": 2791.181818,
+      "mean_elapsed_ms": 23.154545,
+      "model_claims": 0
+    }
+  },
+  "level2": {
+    "per_question": [
+      {
+        "capsule_bytes": 2240,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/borrowable-worker/tsumgi-development"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "The first step in the TSUMGI to development transition is to wait until the Worker reports no active job."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/borrowable-worker/tsumgi-development"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "After waiting for no active job, the Worker service is stopped."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/borrowable-worker/tsumgi-development"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "Following the service stop, the system verifies the configured GPU UUID set is still exactly visible and that no NVIDIA C/G process context remains on those GPUs."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/borrowable-worker/tsumgi-development"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "The default drain timeout is unbounded, meaning TSUMGI does not force a long-running job merely because an operator requested development mode."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 4,
+        "elapsed_ms": 26507.4,
+        "expected_file_hit": true,
+        "fact_retention": 0.5,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q01-dev-mode-drain",
+        "refs": [
+          "vault://project/tsumgi/borrowable-worker/tsumgi-development"
+        ],
+        "status": "complete",
+        "wall_ms": 26511.2
+      },
+      {
+        "capsule_bytes": 2761,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/borrowable-worker/tsumgi-development"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "The default drain timeout is unbounded."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/nix/borrowable-development-gpu"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "`borrowable.drainTimeoutSeconds = 0` is the default and means wait indefinitely for the active job rather than forcing it."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/borrowable-worker/tsumgi-development"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "A finite drain timeout may be configured; expiry fails the mode switch and leaves the Worker service running/draining."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 3,
+        "elapsed_ms": 19885.5,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q02-drain-timeout",
+        "refs": [
+          "vault://project/tsumgi/borrowable-worker/tsumgi-development",
+          "vault://project/tsumgi/nix/borrowable-development-gpu"
+        ],
+        "status": "complete",
+        "wall_ms": 19888.7
+      },
+      {
+        "capsule_bytes": 2055,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/protocol-v1/optional-embedding-gateway"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "The required fields for an embeddings request are an array of strings, `x_tsumgi_input_type` (value `query` or `document`), and `x_tsumgi_embedding_space_id`."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/protocol-v1/optional-embedding-gateway"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "The `encoding_format` field is optional and defaults to \"float\" if omitted."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/protocol-v1/optional-embedding-gateway"
+            ],
+            "drift": [
+              "not"
+            ],
+            "kind": "pitfalls",
+            "statement": "If the supplied `x_tsumgi_embedding_space_id` does not exactly match the configured profile, the request fails before admission with `409 embedding_space_mismatch`."
+          }
+        ],
+        "claims_drift_flagged": 1,
+        "claims_total": 3,
+        "elapsed_ms": 21952.4,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q03-embedding-fields",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-embedding-gateway"
+        ],
+        "status": "complete",
+        "wall_ms": 21955.7
+      },
+      {
+        "capsule_bytes": 3919,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/protocol-v1/optional-embedding-gateway",
+              "vault://project/tsumgi/runtime-llama-cpp/dedicated-embedding-mode",
+              "vault://project/tsumgi/naming/names"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "The evidence does not specify the error message or status code for an invalid embedding space ID in the TSUMGI embeddings API."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 1,
+        "elapsed_ms": 20572.6,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q04-space-mismatch",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-embedding-gateway",
+          "vault://project/tsumgi/runtime-llama-cpp/dedicated-embedding-mode",
+          "vault://project/tsumgi/naming/names"
+        ],
+        "status": "degraded",
+        "wall_ms": 20576.0
+      },
+      {
+        "capsule_bytes": 4477,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/protocol-v1/optional-decision-gateway"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "When enabled, the configured Client authentication policy protects GET /v1/decision-profiles and POST /v1/decisions."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/protocol-v1/optional-decision-gateway"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "GET /v1/decision-profiles exposes only configured logical profiles and their exact deployment/contract/profile/decision-semantics revisions, score kind, and pr\u2026"
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/decision-shadow-acceptance/interpretation"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "The decision adapter cannot authorize shell execution, repository writes, permissions, protected-branch operations, human-review bypass, release, or billing changes."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/decision-shadow-acceptance/run"
+            ],
+            "drift": [
+              "must"
+            ],
+            "kind": "constraints",
+            "statement": "The live gateway URL and Client credential must be provided only through the environment variables TSUMGI_DECISION_BASE_URL and TSUMGI_CLIENT_TOKEN."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/decision-shadow-acceptance/interpretation"
+            ],
+            "drift": [],
+            "kind": "pitfalls",
+            "statement": "Quality disposition is OBSERVED_ONLY until a separate experimental design defines a justified quality/calibration gate, and normalized choice probabilities remain uncalibrated."
+          }
+        ],
+        "claims_drift_flagged": 1,
+        "claims_total": 5,
+        "elapsed_ms": 25350.7,
+        "expected_file_hit": true,
+        "fact_retention": 0.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q05-decision-authority",
+        "refs": [
+          "vault://project/tsumgi/protocol-v1/optional-decision-gateway",
+          "vault://project/tsumgi/decision-shadow-acceptance/interpretation",
+          "vault://project/tsumgi/decision-shadow-acceptance/run"
+        ],
+        "status": "complete",
+        "wall_ms": 25353.5
+      },
+      {
+        "capsule_bytes": 3491,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/control-plane/lease-fencing"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "A stale token cannot complete or fail a job after that attempt was recovered and re-claimed."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/protocol-v1/claim-contract"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "The lease token identifies one specific attempt, and if the job is recovered and claimed again, the new attempt receives a new token while the old token never becomes valid again."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/control-plane/lease-fencing"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "Worker terminal transitions must provide the job ID, worker ID, and current lease token."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/control-plane/lease-fencing"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "Lease expiry is checked at terminal-transition time even if the recovery loop has not run yet."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/protocol-v1/fenced-terminal-operations"
+            ],
+            "drift": [],
+            "kind": "pitfalls",
+            "statement": "A stale worker, expired attempt, wrong Worker, or previous fencing token receives a conflict response and cannot finalize the durable job."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 5,
+        "elapsed_ms": 24323.3,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q06-stale-lease",
+        "refs": [
+          "vault://project/tsumgi/control-plane/lease-fencing",
+          "vault://project/tsumgi/protocol-v1/claim-contract",
+          "vault://project/tsumgi/protocol-v1/fenced-terminal-operations"
+        ],
+        "status": "complete",
+        "wall_ms": 24326.8
+      },
+      {
+        "capsule_bytes": 3460,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/control-plane/heartbeat-and-ttl"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "Workers that exceed the configured TTL are marked OFFLINE and cannot claim new work."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/control-plane/heartbeat-and-ttl"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "Existing job attempts of a worker that exceeds TTL are released only through normal completion/cancellation or lease-expiry recovery."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/worker-offline-recovery/recovery-eligibility"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "Control records the reason for a Worker heartbeat TTL expiry in the metadata key _tsumgi_control_offline_reason=heartbeat_timeout."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/worker-offline-recovery/recovery-eligibility"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "An expired DRAINING Worker becomes draining_expired, which cannot be automatically recovered because the operator's drain intent must survive TTL expiry."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/worker-offline-recovery/recovery-eligibility"
+            ],
+            "drift": [],
+            "kind": "pitfalls",
+            "statement": "The metadata key _tsumgi_control_offline_reason is reserved; Worker-submitted registration and heartbeat metadata carrying it are rejected."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 5,
+        "elapsed_ms": 24526.4,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q07-heartbeat-ttl",
+        "refs": [
+          "vault://project/tsumgi/control-plane/heartbeat-and-ttl",
+          "vault://project/tsumgi/worker-offline-recovery/recovery-eligibility"
+        ],
+        "status": "complete",
+        "wall_ms": 24529.7
+      },
+      {
+        "capsule_bytes": 2397,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/runtime-ollama/local-endpoint-ownership"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "The ManagedRuntime refuses to attach to an already-running external Ollama server that it does not own."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/runtime-ollama/failure-behavior"
+            ],
+            "drift": [],
+            "kind": "pitfalls",
+            "statement": "Startup fails closed when an unmanaged Ollama server already occupies the managed endpoint."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 2,
+        "elapsed_ms": 17617.8,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q08-ollama-attach",
+        "refs": [
+          "vault://project/tsumgi/runtime-ollama/local-endpoint-ownership",
+          "vault://project/tsumgi/runtime-ollama/failure-behavior"
+        ],
+        "status": "complete",
+        "wall_ms": 17621.6
+      },
+      {
+        "capsule_bytes": 3513,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/runtime-ollama/single-gpu"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "A `single_gpu` execution demand runs Ollama with exactly the one GPU UUID owned by the Worker."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/host-contract/5-nvidia-gpu-worker-requirements"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "An NVIDIA GPU Worker MUST provide, before registration: NVIDIA device(s) already visible inside the worker node, a functional `nvidia-smi`, stable GPU UUID discovery from the guest-visible NVIDIA stack, explicit configured expected GPU UUID(s), and a driver/runtime combination compatible with the configured executor."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/deployment-profiles/minimum-x-x"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "The minimum deployment profile for a single GPU requires exactly one declared GPU UUID, a functional guest-visible `nvidia-smi`, and driver/runtime compatibility required by the configured executor."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 3,
+        "elapsed_ms": 20345.9,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q09-single-gpu",
+        "refs": [
+          "vault://project/tsumgi/runtime-ollama/single-gpu",
+          "vault://project/tsumgi/host-contract/5-nvidia-gpu-worker-requirements",
+          "vault://project/tsumgi/deployment-profiles/minimum-x-x"
+        ],
+        "status": "complete",
+        "wall_ms": 20349.1
+      },
+      {
+        "capsule_bytes": 4600,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/host-contract/8-enrollment-sequence"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "The generic Worker enrollment flow is: existing Linux node, host prerequisites verified, TSUMGI package installed, non-secret config + protected credentials installed, accelerator identity preflight, executor preflight, worker registration, ONLINE / ready."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/deployment/systemd-lifecycle"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "For RuntimeProvider-backed Workers, the ordering is: exact UUID preflight, ManagedRuntime start + provider health/model readiness, Worker registration, job claims."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/deployment/systemd-lifecycle"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "For GPU Workers, the ordering is: systemd start, exact UUID preflight (privileged ExecStartPre), worker process starts, worker may register with Control."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/host-contract/8-enrollment-sequence"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "VM/LXC creation, OS installation, networking, PCI passthrough, and GPU driver setup all occur before the enrollment sequence and remain outside TSUMGI."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/deployment/systemd-lifecycle"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "Worker registration cannot occur before either the local GPU identity gate or selected runtime readiness passes."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/control-plane/lock-ordering"
+            ],
+            "drift": [],
+            "kind": "pitfalls",
+            "statement": "Enrollment/state operations use the separate advisory-identity -> advisory-GPU -> own-Worker order, do not lock any jobs, and do not lock peer Workers."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 6,
+        "elapsed_ms": 28380.7,
+        "expected_file_hit": true,
+        "fact_retention": 1.0,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q10-enrollment",
+        "refs": [
+          "vault://project/tsumgi/host-contract/8-enrollment-sequence",
+          "vault://project/tsumgi/deployment/systemd-lifecycle",
+          "vault://project/tsumgi/control-plane/lock-ordering"
+        ],
+        "status": "complete",
+        "wall_ms": 28384.5
+      },
+      {
+        "capsule_bytes": 3880,
+        "claims": [
+          {
+            "cites": [
+              "vault://project/tsumgi/installation/supported-installation-paths"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "Docker/Kubernetes installation is not currently provided for TSUMGI."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/architecture/4-deployment-model"
+            ],
+            "drift": [],
+            "kind": "critical_facts",
+            "statement": "TSUMGI supports deployment onto a node that already exists via NixOS module, Nix package plus systemd integration, or systemd-oriented setup script on another supported Linux distribution."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/architecture/8-non-goals"
+            ],
+            "drift": [],
+            "kind": "constraints",
+            "statement": "TSUMGI v0.1 is not a Kubernetes replacement."
+          },
+          {
+            "cites": [
+              "vault://project/tsumgi/architecture/4-deployment-model"
+            ],
+            "drift": [],
+            "kind": "pitfalls",
+            "statement": "The deployment path must not create the VM/LXC/host itself."
+          }
+        ],
+        "claims_drift_flagged": 0,
+        "claims_total": 4,
+        "elapsed_ms": 22679.3,
+        "expected_file_hit": false,
+        "fact_retention": null,
+        "fallback_detail": null,
+        "fallback_reason": null,
+        "level": 2,
+        "llm_calls": 3,
+        "question_id": "q11-no-match",
+        "refs": [
+          "vault://project/tsumgi/installation/supported-installation-paths",
+          "vault://project/tsumgi/architecture/8-non-goals",
+          "vault://project/tsumgi/architecture/4-deployment-model"
+        ],
+        "status": "complete",
+        "wall_ms": 22683.0
+      }
+    ],
+    "summary": {
+      "drift_flag_rate": 0.04878,
+      "expected_file_hit_rate": 0.909091,
+      "fact_retention": 0.75,
+      "fallbacks": {},
+      "level2_answers": 11,
+      "mean_capsule_bytes": 3344.818182,
+      "mean_elapsed_ms": 22922.0,
+      "model_claims": 41
+    }
+  },
+  "provider": "openai-compatible:tsumgi.arc.upiscium.dev / qwen3.8-27b",
+  "questions": 11,
+  "records": 449,
+  "run_log": {
+    "chain_ok": true,
+    "records": 11
+  },
+  "schema_version": "real-docs-report-v1",
+  "settings": {
+    "excerpt_chars": 512,
+    "plan_uses_task": true
+  },
+  "source": "https://github.com/upiscium/TSUMGI (public), docs/*.md at the revision named in the report"
+}

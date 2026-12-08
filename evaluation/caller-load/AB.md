@@ -119,3 +119,22 @@ What changed: the model's "missing information" handles used to become one `insu
 - **The acceptance criterion of #112 is not met:** retention and recall hold, but the capsule is **1,699 bytes against 1,506 for Level 0** in the best case (`reference`): 193 bytes (13%) larger. The default mode is 1,967 bytes (31% larger).
 - The saving is concentrated where the model listed several handles (t01: 668 to 267 bytes, t03: 634 to 276, t10: 566 to 267). What is left of `unresolved` is mostly the fixed shell of the item (about 105 bytes of JSON structure) plus the note; shortening it further would save at most about 90 bytes on average, not the 193 needed.
 - What remains of the gap per Level 2 task (reference mode): `context` 280, claims 425 (critical facts, constraints and pitfalls together), `unresolved` 173, evidence 302. The `context` restates the claims; shortening or dropping it is option 2 of #112 and has not been decided.
+
+## Context without the claims' repeats (#117)
+
+[`ab-condense-context-qwen3-4b-instruct-2507.json`](ab-condense-context-qwen3-4b-instruct-2507.json) / [`.md`](ab-condense-context-qwen3-4b-instruct-2507.md): `qwen3-4b-instruct-2507`, task on, 512-character window, default and `evidence_detail: reference`, measured with the new code. "Before" is the same two conditions on `main` (commit `227300b`, i.e. #112) run the same day with the same command; it reproduced the #112 numbers exactly (1,967 and 1,699 bytes), so the gateway and the model behaved the same.
+
+What changed (`condense_context` in `level2.py`, deterministic, no prompt change): a sentence of the Librarian's `context` is left out when at least 60% of its terms already occur in the claims the capsule carries **and** every number and negation in it occurs there too; any sentence with something new stays whole; with no claims the context is untouched; a context that only repeats the claims becomes `""` (the schema allows it; `status: failed` already has an empty context). Terms are words cut to five letters (so rotate/rotated/rotation meet), whole numbers, and character pairs for Japanese and Chinese.
+
+| | Mean capsule bytes | Fact retention | Recall | `context` per Level 2 task |
+| --- | ---: | ---: | ---: | ---: |
+| Level 0 (baseline) | 1,506 | 0.823 | 0.958 | - |
+| Level 2, default, before | 1,967 | 0.844 | 0.979 | 280 |
+| Level 2, default, **after** | **1,872** | 0.844 | 0.979 | **173** |
+| Level 2, `reference`, before | 1,699 | 0.844 | 0.979 | 280 |
+| Level 2, `reference`, **after** | **1,643** | 0.844 | 0.979 | **173** |
+
+- **The acceptance criterion of #117 is not met:** retention and recall hold, but the capsule is **1,643 bytes against 1,506 for Level 0** in the best case (`reference`): 137 bytes (9%) larger, down from 193 (13%). The default mode is 1,872 bytes (24% larger, down from 31%).
+- `context` fell by 107 bytes per Level 2 task, but the capsule by only 56 (`reference`) and 95 (default): `byte_ceiling` trims the evidence nobody cites until the capsule is no larger than Level 0, so a smaller context lets more of that padding stay (the `evidence` field went from 302 to 334 bytes in `reference` mode). The padding is not needed by the claims; what the ceiling cannot trim is what remains: claims 425, `unresolved` 173, cited evidence, the fixed shell.
+- **Why not cut more.** Dropping the whole context would save about 170 more bytes but loses facts that only the context carried: in the 18-task corpus the retention fell from 0.844 to 0.823 (reference) once the remaining context was cut to 200 characters (t10: the backup schedule sits in the context, the claims do not carry it), and to 0.781 at 120 characters. Lowering the share to 0.5 saved about 35 bytes more in the same corpus (no retention change) but is judged too loose for real text: it would drop sentences whose new words are few but meaningful. These variants were single runs; they are not committed.
+- Run to run: the model's output is identical between runs at temperature 0 on this gateway (same token counts), so the before/after comparison is exact for this corpus, which is small (18 tasks, 16 answered by Level 2).

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,11 @@ from kasane.retrieval.budget import BudgetAccountant
 from kasane.retrieval.excerpt import best_window
 from kasane.retrieval.fake_embeddings import DeterministicEmbeddingProvider
 from kasane.retrieval.fake_llm import ScriptedLLMProvider
-from kasane.retrieval.level2 import MISSING_NOTE_CHARS, assemble_level2
+from kasane.retrieval.level2 import (
+    MISSING_NOTE_CHARS,
+    assemble_level2,
+    condense_context,
+)
 from kasane.retrieval.librarian import (
     Assessment,
     Candidate,
@@ -137,7 +142,8 @@ def test_thorough_without_level1_runs_level2_with_path_0_2(
     validate_contract("context-capsule.schema.json", capsule)
     assert (capsule["retrieval"]["level"], capsule["retrieval"]["path"]) == (2, [0, 2])
     assert capsule["retrieval"]["mode"] == "thorough"
-    assert capsule["context"] == "Rotate TLS certificates every 90 days."
+    # The context only repeated the claim, so the capsule leaves it out (#117).
+    assert capsule["context"] == ""
     (fact,) = capsule["critical_facts"]
     assert fact["id"] == "l2-1" and fact["evidence_refs"] == ["evidence-1"]
     assert capsule["knowledge_refs"][0]["uri"] == TLS
@@ -1279,3 +1285,97 @@ def test_the_run_log_keeps_the_full_handles_that_the_capsule_shortens(
     (item,) = [u for u in result.artifact["unresolved"] if u["id"] == "missing"]
     assert len(item["question"]) < len(long_handle)
     assert long_handle not in item["question"]
+
+
+# -- context that repeats the claims (#117) -------------------------------------
+def test_a_context_that_only_repeats_the_claims_becomes_empty() -> None:
+    context = (
+        "Rotate internal TLS certificates every 90 days. "
+        "Never reuse a private key across rotations."
+    )
+    statements = [
+        "Rotate internal TLS certificates every 90 days",
+        "Never reuse a private key across rotations",
+    ]
+
+    assert condense_context(context, statements) == ""
+
+
+def test_a_sentence_with_something_new_stays_whole() -> None:
+    context = (
+        "Rotate TLS certificates every 90 days. "
+        "After installing the new certificate, reload the service without "
+        "restarting it."
+    )
+
+    kept = condense_context(context, ["Rotate TLS certificates every 90 days"])
+
+    assert kept == (
+        "After installing the new certificate, reload the service without "
+        "restarting it."
+    )
+
+
+def test_a_number_the_claims_do_not_carry_keeps_its_sentence() -> None:
+    # Every word is covered, the 24 is not: the sentence must stay.
+    kept = condense_context(
+        "Keep both keys valid for 24 hours.", ["Keep both keys valid for 12 hours"]
+    )
+
+    assert kept == "Keep both keys valid for 24 hours."
+
+
+def test_a_negation_the_claims_do_not_carry_keeps_its_sentence() -> None:
+    kept = condense_context(
+        "Do not rotate during a backup window.", ["Rotate during a backup window"]
+    )
+
+    assert kept == "Do not rotate during a backup window."
+
+
+def test_an_absence_statement_is_kept() -> None:
+    kept = condense_context(
+        "No default cache TTL is specified for other services.",
+        ["The default cache TTL for service A is 300 seconds"],
+    )
+
+    assert kept.startswith("No default cache TTL")
+
+
+def test_without_claims_the_context_is_left_alone() -> None:
+    assert condense_context("Rotate every 90 days.", []) == "Rotate every 90 days."
+
+
+def test_japanese_sentences_are_compared_by_character_pairs() -> None:
+    context = "証明書は90日ごとに更新する。秘密鍵を再利用してはならない。"
+
+    kept = condense_context(context, ["証明書は90日ごとに更新する"])
+
+    assert kept == "秘密鍵を再利用してはならない。"
+
+
+def test_the_capsule_context_drops_what_the_claims_say(
+    repository: VaultRepository,
+) -> None:
+    records = [repository.get_knowledge(TLS)]
+    claims = [ComposedClaim("critical_fact", "Rotate TLS every 90 days", ("e1",))]
+    result = lib_result(records, claims)
+    result = replace(
+        result,
+        composition=Composition(
+            "Rotate TLS every 90 days. Reload without restarting.", tuple(claims), 0
+        ),
+    )
+    level0 = Level0RetrievalService(repository)
+    req = parse_retrieval_request(request())
+
+    capsule, _, _ = assemble_level2(
+        level0, req, records, result, (0, 2), BudgetAccountant(req, {})
+    )
+
+    assert capsule is not None
+    validate_contract("context-capsule.schema.json", capsule)
+    assert capsule["context"] == "Reload without restarting."
+    assert [c["statement"] for c in capsule["critical_facts"]] == [
+        "Rotate TLS every 90 days"
+    ]
