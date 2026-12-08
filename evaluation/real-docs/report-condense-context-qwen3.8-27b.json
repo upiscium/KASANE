@@ -12,7 +12,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 38.7,
+        "elapsed_ms": 39.2,
         "expected_file_hit": true,
         "fact_retention": 0.5,
         "fallback_detail": null,
@@ -32,7 +32,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 20.4,
+        "elapsed_ms": 20.2,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -52,7 +52,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 21.0,
+        "elapsed_ms": 22.1,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -72,7 +72,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 23.0,
+        "elapsed_ms": 21.2,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -92,7 +92,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 22.0,
+        "elapsed_ms": 21.6,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -112,7 +112,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 21.0,
+        "elapsed_ms": 22.1,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -132,7 +132,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 22.1,
+        "elapsed_ms": 22.8,
         "expected_file_hit": true,
         "fact_retention": 0.3333333333333333,
         "fallback_detail": null,
@@ -152,7 +152,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 21.6,
+        "elapsed_ms": 22.5,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -172,7 +172,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 23.9,
+        "elapsed_ms": 24.5,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -192,7 +192,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 21.9,
+        "elapsed_ms": 21.6,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -212,7 +212,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 19.1,
+        "elapsed_ms": 20.5,
         "expected_file_hit": false,
         "fact_retention": null,
         "fallback_detail": null,
@@ -235,7 +235,7 @@
       "fallbacks": {},
       "level2_answers": 0,
       "mean_capsule_bytes": 2791.181818,
-      "mean_elapsed_ms": 23.154545,
+      "mean_elapsed_ms": 23.481818,
       "model_claims": 0
     }
   },
@@ -279,7 +279,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 4,
-        "elapsed_ms": 26507.4,
+        "elapsed_ms": 27095.2,
         "expected_file_hit": true,
         "fact_retention": 0.5,
         "fallback_detail": null,
@@ -291,7 +291,7 @@
           "vault://project/tsumgi/borrowable-worker/tsumgi-development"
         ],
         "status": "complete",
-        "wall_ms": 26511.2
+        "wall_ms": 27098.3
       },
       {
         "capsule_bytes": 2761,
@@ -323,7 +323,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 3,
-        "elapsed_ms": 19885.5,
+        "elapsed_ms": 19991.2,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -336,10 +336,10 @@
           "vault://project/tsumgi/nix/borrowable-development-gpu"
         ],
         "status": "complete",
-        "wall_ms": 19888.7
+        "wall_ms": 19994.1
       },
       {
-        "capsule_bytes": 2055,
+        "capsule_bytes": 2131,
         "claims": [
           {
             "cites": [
@@ -370,7 +370,7 @@
         ],
         "claims_drift_flagged": 1,
         "claims_total": 3,
-        "elapsed_ms": 21952.4,
+        "elapsed_ms": 22029.0,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -382,7 +382,7 @@
           "vault://project/tsumgi/protocol-v1/optional-embedding-gateway"
         ],
         "status": "complete",
-        "wall_ms": 21955.7
+        "wall_ms": 22032.2
       },
       {
         "capsule_bytes": 3919,
@@ -400,7 +400,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 1,
-        "elapsed_ms": 20572.6,
+        "elapsed_ms": 20449.0,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -414,7 +414,7 @@
           "vault://project/tsumgi/naming/names"
         ],
         "status": "degraded",
-        "wall_ms": 20576.0
+        "wall_ms": 20452.5
       },
       {
         "capsule_bytes": 4477,
@@ -464,7 +464,7 @@
         ],
         "claims_drift_flagged": 1,
         "claims_total": 5,
-        "elapsed_ms": 25350.7,
+        "elapsed_ms": 25247.3,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -478,10 +478,10 @@
           "vault://project/tsumgi/decision-shadow-acceptance/run"
         ],
         "status": "complete",
-        "wall_ms": 25353.5
+        "wall_ms": 25251.0
       },
       {
-        "capsule_bytes": 3491,
+        "capsule_bytes": 3634,
         "claims": [
           {
             "cites": [
@@ -526,7 +526,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 5,
-        "elapsed_ms": 24323.3,
+        "elapsed_ms": 24496.5,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -540,7 +540,7 @@
           "vault://project/tsumgi/protocol-v1/fenced-terminal-operations"
         ],
         "status": "complete",
-        "wall_ms": 24326.8
+        "wall_ms": 24500.1
       },
       {
         "capsule_bytes": 3460,
@@ -588,7 +588,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 5,
-        "elapsed_ms": 24526.4,
+        "elapsed_ms": 24463.8,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -601,7 +601,7 @@
           "vault://project/tsumgi/worker-offline-recovery/recovery-eligibility"
         ],
         "status": "complete",
-        "wall_ms": 24529.7
+        "wall_ms": 24467.1
       },
       {
         "capsule_bytes": 2397,
@@ -625,7 +625,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 2,
-        "elapsed_ms": 17617.8,
+        "elapsed_ms": 17318.8,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -638,7 +638,7 @@
           "vault://project/tsumgi/runtime-ollama/failure-behavior"
         ],
         "status": "complete",
-        "wall_ms": 17621.6
+        "wall_ms": 17322.3
       },
       {
         "capsule_bytes": 3513,
@@ -670,7 +670,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 3,
-        "elapsed_ms": 20345.9,
+        "elapsed_ms": 20344.6,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -684,7 +684,7 @@
           "vault://project/tsumgi/deployment-profiles/minimum-x-x"
         ],
         "status": "complete",
-        "wall_ms": 20349.1
+        "wall_ms": 20348.2
       },
       {
         "capsule_bytes": 4600,
@@ -740,7 +740,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 6,
-        "elapsed_ms": 28380.7,
+        "elapsed_ms": 28471.7,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -754,7 +754,7 @@
           "vault://project/tsumgi/control-plane/lock-ordering"
         ],
         "status": "complete",
-        "wall_ms": 28384.5
+        "wall_ms": 28475.9
       },
       {
         "capsule_bytes": 3880,
@@ -794,7 +794,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 4,
-        "elapsed_ms": 22679.3,
+        "elapsed_ms": 22699.5,
         "expected_file_hit": false,
         "fact_retention": null,
         "fallback_detail": null,
@@ -808,7 +808,7 @@
           "vault://project/tsumgi/architecture/4-deployment-model"
         ],
         "status": "complete",
-        "wall_ms": 22683.0
+        "wall_ms": 22702.9
       }
     ],
     "summary": {
@@ -817,8 +817,8 @@
       "fact_retention": 0.75,
       "fallbacks": {},
       "level2_answers": 11,
-      "mean_capsule_bytes": 3344.818182,
-      "mean_elapsed_ms": 22922.0,
+      "mean_capsule_bytes": 3364.727273,
+      "mean_elapsed_ms": 22964.236364,
       "model_claims": 41
     }
   },

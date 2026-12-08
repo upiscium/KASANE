@@ -6,8 +6,8 @@ Corpus `caller-load-1`, 1 run(s) per condition; means over runs. Model output an
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | Level 0 (baseline) | 0.822917 | 0.958333 | - | - | - | - | - | - |
 | Level 1 (baseline) | 0.78125 | 0.916667 | - | - | - | - | - | - |
-| task-on-512 | 0.844 | 0.979 | 0.029 | 0.889 | 5.7 | 9.9 | 1590.4/221.7 | {'level2_insufficient': 1, 'level2_invalid_output': 1} |
-| task-on-512-reference | 0.844 | 0.979 | 0.029 | 0.889 | 5.8 | 10.0 | 1590.4/221.7 | {'level2_insufficient': 1, 'level2_invalid_output': 1} |
+| task-on-512 | 0.844 | 0.979 | 0.029 | 0.889 | 6.5 | 10.8 | 1590.4/224.6 | {'level2_insufficient': 1, 'level2_invalid_output': 1} |
+| task-on-512-reference | 0.844 | 0.979 | 0.029 | 0.889 | 5.5 | 9.8 | 1590.4/221.7 | {'level2_insufficient': 1, 'level2_invalid_output': 1} |
 
 ## Where the axes should matter (fact retention / recall)
 

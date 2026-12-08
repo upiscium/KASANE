@@ -1379,3 +1379,21 @@ def test_the_capsule_context_drops_what_the_claims_say(
     assert [c["statement"] for c in capsule["critical_facts"]] == [
         "Rotate TLS every 90 days"
     ]
+
+
+def test_a_decimal_number_is_compared_whole() -> None:
+    # "3.5" must not be read as 3 and 5: the claim says 5, not 3.5.
+    kept = condense_context("Wait 3.5 seconds.", ["Wait 5 seconds"])
+
+    assert kept == "Wait 3.5 seconds."
+    assert condense_context("Wait 3.5 seconds.", ["Wait 3.5 seconds"]) == ""
+
+
+def test_a_scope_word_the_claims_do_not_carry_keeps_its_sentence() -> None:
+    claims = ["Rotate the certificates on Friday"]
+
+    assert condense_context("Rotate the certificates only on Friday.", claims) != ""
+    assert (
+        condense_context("Rotate the certificates unless it is Friday.", claims) != ""
+    )
+    assert condense_context("All certificates rotate on Friday.", claims) != ""

@@ -122,7 +122,8 @@ def assemble_level2(
 # appears in the capsule's claims (#117).
 CONTEXT_COVERED_SHARE = 0.6
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[\u3002\uff01\uff1f])")
-_WORD = re.compile(r"\w+")
+_NUMBER = re.compile(r"\d+(?:[.:,]\d+)*")  # 3.5, 02:00, 1,000 stay whole
+_WORD = re.compile(r"\d+(?:[.:,]\d+)*|\w+")
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
 _STOP_TERMS = frozenset(
     {
@@ -143,11 +144,7 @@ _STOP_TERMS = frozenset(
         "will",
         "would",
         "should",
-        "must",
         "can",
-        "may",
-        "any",
-        "all",
         "its",
         "their",
         "there",
@@ -168,9 +165,20 @@ _STOP_TERMS = frozenset(
 )
 
 
-# Negations are terms: "do not rotate" must not count as covered by "rotate".
-_NEGATIONS = frozenset(
+# Negations and scope words are compared exactly: "do not rotate" or "only on
+# Friday" must not count as covered by "rotate" or "on Friday".
+_EXACT_WORDS = frozenset(
     {
+        "only",
+        "unless",
+        "except",
+        "always",
+        "must",
+        "may",
+        "all",
+        "any",
+        "each",
+        "every",
         "no",
         "not",
         "never",
@@ -196,7 +204,7 @@ def _terms(text: str) -> set[str]:
     for word in _WORD.findall(text.casefold()):
         if _CJK.search(word):
             found.update(word[i : i + 2] for i in range(len(word) - 1))
-        elif word.isdigit() or word in _NEGATIONS:
+        elif _NUMBER.fullmatch(word) or word in _EXACT_WORDS:
             found.add(word)
         elif len(word) >= 3 and word not in _STOP_TERMS:
             found.add(word[:5])
@@ -223,9 +231,10 @@ def condense_context(context: str, claim_statements: list[str]) -> str:
         if not sentence:
             continue
         terms = _terms(sentence)
-        # Numbers and negations must be carried by the claims: a sentence that
-        # says "not" or "24" where the claims do not is not a repeat.
-        exact = {t for t in terms if t.isdigit() or t in _NEGATIONS}
+        # Numbers, negations and scope words must be carried by the claims: a
+        # sentence that says "not", "only" or "24" where the claims do not is
+        # not a repeat.
+        exact = {t for t in terms if _NUMBER.fullmatch(t) or t in _EXACT_WORDS}
         redundant = (
             bool(terms)
             and exact <= covered

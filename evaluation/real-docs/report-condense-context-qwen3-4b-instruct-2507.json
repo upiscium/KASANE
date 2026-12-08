@@ -12,7 +12,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 39.5,
+        "elapsed_ms": 38.4,
         "expected_file_hit": true,
         "fact_retention": 0.5,
         "fallback_detail": null,
@@ -32,7 +32,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 21.9,
+        "elapsed_ms": 20.4,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -52,7 +52,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 22.0,
+        "elapsed_ms": 21.2,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -92,7 +92,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 23.8,
+        "elapsed_ms": 22.3,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -112,7 +112,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 23.8,
+        "elapsed_ms": 22.3,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -132,7 +132,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 23.6,
+        "elapsed_ms": 22.7,
         "expected_file_hit": true,
         "fact_retention": 0.3333333333333333,
         "fallback_detail": null,
@@ -152,7 +152,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 24.1,
+        "elapsed_ms": 22.6,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -172,7 +172,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 23.5,
+        "elapsed_ms": 21.4,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -192,7 +192,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 22.3,
+        "elapsed_ms": 20.8,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -212,7 +212,7 @@
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 19.4,
+        "elapsed_ms": 20.3,
         "expected_file_hit": false,
         "fact_retention": null,
         "fallback_detail": null,
@@ -235,14 +235,14 @@
       "fallbacks": {},
       "level2_answers": 0,
       "mean_capsule_bytes": 2791.181818,
-      "mean_elapsed_ms": 24.145455,
+      "mean_elapsed_ms": 23.1,
       "model_claims": 0
     }
   },
   "level2": {
     "per_question": [
       {
-        "capsule_bytes": 4607,
+        "capsule_bytes": 4690,
         "claims": [
           {
             "cites": [
@@ -288,7 +288,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 5,
-        "elapsed_ms": 12592.6,
+        "elapsed_ms": 11905.1,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -302,7 +302,7 @@
           "vault://project/tsumgi/borrowable-worker/gpu-release-verification"
         ],
         "status": "degraded",
-        "wall_ms": 12595.3
+        "wall_ms": 11908.6
       },
       {
         "capsule_bytes": 4511,
@@ -342,7 +342,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 4,
-        "elapsed_ms": 12699.3,
+        "elapsed_ms": 11877.6,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -356,7 +356,7 @@
           "vault://project/tsumgi/hardware-e2e/what-the-harness-does"
         ],
         "status": "degraded",
-        "wall_ms": 12704.1
+        "wall_ms": 11881.5
       },
       {
         "capsule_bytes": 4603,
@@ -404,7 +404,7 @@
         ],
         "claims_drift_flagged": 3,
         "claims_total": 4,
-        "elapsed_ms": 13638.3,
+        "elapsed_ms": 12865.7,
         "expected_file_hit": true,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -418,7 +418,7 @@
           "vault://project/tsumgi/dual-resident-embedding-decision/provider-boundary"
         ],
         "status": "complete",
-        "wall_ms": 13642.0
+        "wall_ms": 12869.0
       },
       {
         "capsule_bytes": 3983,
@@ -450,7 +450,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 3,
-        "elapsed_ms": 10975.1,
+        "elapsed_ms": 10539.7,
         "expected_file_hit": false,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -464,7 +464,7 @@
           "vault://project/tsumgi/release-readiness/historical-candidate-qualification-checklist-2026-10-11"
         ],
         "status": "complete",
-        "wall_ms": 10981.3
+        "wall_ms": 10543.3
       },
       {
         "capsule_bytes": 4310,
@@ -492,7 +492,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 2,
-        "elapsed_ms": 14511.6,
+        "elapsed_ms": 13311.9,
         "expected_file_hit": false,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -506,14 +506,14 @@
           "vault://project/tsumgi/decision-shadow-acceptance/run"
         ],
         "status": "degraded",
-        "wall_ms": 14516.3
+        "wall_ms": 13315.3
       },
       {
         "capsule_bytes": 2773,
         "claims": [],
         "claims_drift_flagged": 0,
         "claims_total": 0,
-        "elapsed_ms": 11935.9,
+        "elapsed_ms": 11101.5,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": "response is not a JSON object",
@@ -527,7 +527,7 @@
           "vault://project/tsumgi/worker-contract/why-both-vram-values-exist"
         ],
         "status": "degraded",
-        "wall_ms": 11936.2
+        "wall_ms": 11101.8
       },
       {
         "capsule_bytes": 4198,
@@ -559,7 +559,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 3,
-        "elapsed_ms": 12379.5,
+        "elapsed_ms": 11796.7,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -573,7 +573,7 @@
           "vault://project/tsumgi/worker-liveness/readiness-and-state"
         ],
         "status": "complete",
-        "wall_ms": 12401.0
+        "wall_ms": 11799.9
       },
       {
         "capsule_bytes": 3711,
@@ -605,7 +605,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 3,
-        "elapsed_ms": 10215.8,
+        "elapsed_ms": 9685.9,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -619,7 +619,7 @@
           "vault://project/tsumgi/runtime-vllm/local-server"
         ],
         "status": "complete",
-        "wall_ms": 10227.9
+        "wall_ms": 9689.3
       },
       {
         "capsule_bytes": 3861,
@@ -651,7 +651,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 3,
-        "elapsed_ms": 12905.2,
+        "elapsed_ms": 11911.8,
         "expected_file_hit": true,
         "fact_retention": 1.0,
         "fallback_detail": null,
@@ -665,7 +665,7 @@
           "vault://project/tsumgi/runtime-compatibility/ollama"
         ],
         "status": "degraded",
-        "wall_ms": 12909.6
+        "wall_ms": 11915.1
       },
       {
         "capsule_bytes": 5329,
@@ -697,7 +697,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 3,
-        "elapsed_ms": 19536.2,
+        "elapsed_ms": 18612.4,
         "expected_file_hit": false,
         "fact_retention": 0.0,
         "fallback_detail": null,
@@ -711,7 +711,7 @@
           "vault://project/tsumgi/deployment/exact-gpu-identity"
         ],
         "status": "degraded",
-        "wall_ms": 19540.5
+        "wall_ms": 18616.4
       },
       {
         "capsule_bytes": 3702,
@@ -746,7 +746,7 @@
         ],
         "claims_drift_flagged": 0,
         "claims_total": 3,
-        "elapsed_ms": 10372.9,
+        "elapsed_ms": 10215.0,
         "expected_file_hit": false,
         "fact_retention": null,
         "fallback_detail": null,
@@ -760,7 +760,7 @@
           "vault://project/tsumgi/protocol-v1/non-goals"
         ],
         "status": "complete",
-        "wall_ms": 10377.2
+        "wall_ms": 10218.5
       }
     ],
     "summary": {
@@ -771,8 +771,8 @@
         "level2_invalid_output": 1
       },
       "level2_answers": 10,
-      "mean_capsule_bytes": 4144.363636,
-      "mean_elapsed_ms": 12887.490909,
+      "mean_capsule_bytes": 4151.909091,
+      "mean_elapsed_ms": 12165.754545,
       "model_claims": 33
     }
   },

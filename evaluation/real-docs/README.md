@@ -97,10 +97,10 @@ The same pair of runs with `qwen3.8-27b` ([before](report-before-shorten-unresol
 | --- | ---: | ---: | ---: | ---: |
 | Fact retention | 0.750 | 0.750 | 0.500 | 0.600 |
 | Expected document among the refs | 0.909 | 0.909 | 0.636 | 0.636 |
-| Mean capsule bytes | 3,610 | 3,345 | 4,259 | 4,144 |
+| Mean capsule bytes | 3,610 | 3,365 | 4,259 | 4,152 |
 | Answered by Level 2 | 11 | 11 | 9 | 10 |
 | Model claims / drift-flag rate | 41 / 0.049 | 41 / 0.049 | 29 / 0.172 | 33 / 0.091 |
 
-- **27B: the same answers, 7% smaller.** All 11 per-question retentions are identical, the claims and drift flags are unchanged, and the four absence-style claims ("does not specify ...") are present in both reports. Each question's capsule is 100-400 bytes smaller.
-- **4B: not comparable.** The small model's output differs between runs even at temperature 0 (10 answered against 9, 33 claims against 29), so the 0.5 to 0.6 and 4,259 to 4,144 differences are mostly the model, not the change. Nothing in the 4B run shows a regression, and nothing shows a gain either.
+- **27B: the same answers, 7% smaller.** All 11 per-question retentions are identical, the claims and drift flags are unchanged, and the four absence-style claims ("does not specify ...") are present in both reports. Each question's capsule is 100-370 bytes smaller.
+- **4B: not comparable.** The small model's output differs between runs even at temperature 0 (10 answered against 9, 33 claims against 29), so the 0.5 to 0.6 and 4,259 to 4,152 differences are mostly the model, not the change. Nothing in the 4B run shows a regression, and nothing shows a gain either.
 - The run log keeps the model's full context; only the capsule's is condensed.
