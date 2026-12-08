@@ -28,6 +28,7 @@ file or the Vault; it keeps a web page from being a way around the approval rule
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import html
 import ipaddress
@@ -79,6 +80,11 @@ MAX_FIELD_CHARS = 2000
 LOGIN_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 300.0
 MAX_TRACKED_ADDRESSES = 10_000
+# Password hashing (scrypt, about 128 MiB each) runs at most this many at once;
+# a sign-in that cannot start within HASH_WAIT_SECONDS gets 503 (#128).
+MAX_CONCURRENT_HASHES = 2
+HASH_WAIT_SECONDS = 3.0
+HASH_RETRY_AFTER_SECONDS = 2
 EVENT_ROWS = 40
 FORM_TYPE = "application/x-www-form-urlencoded"
 
@@ -163,6 +169,11 @@ class WebState:
     # Failure times per client address (never one global counter: a stranger must
     # not be able to lock the operator out by failing from elsewhere).
     failures: dict[str, deque[float]] = field(default_factory=dict)
+    # Bounds how many scrypt hashes run at once (memory); made on first use.
+    hash_slots: asyncio.Semaphore = field(
+        default_factory=lambda: asyncio.Semaphore(MAX_CONCURRENT_HASHES)
+    )
+    hash_wait_seconds: float = HASH_WAIT_SECONDS
     # Keys the login form tokens; a new process invalidates open login forms.
     login_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
 
@@ -253,9 +264,13 @@ def build_web_app(
     clock: Callable[[], float] = time.monotonic,
     session_hours: float = DEFAULT_SESSION_HOURS,
     secure_cookies: bool = False,
+    max_concurrent_hashes: int = MAX_CONCURRENT_HASHES,
+    hash_wait_seconds: float = HASH_WAIT_SECONDS,
 ) -> Starlette:
     if session_hours <= 0:
         raise ValueError("session_hours must be positive")
+    if max_concurrent_hashes < 1 or hash_wait_seconds <= 0:
+        raise ValueError("the hash cap and wait must be positive")
     state = WebState(
         service=service,
         credentials=credentials,
@@ -263,6 +278,8 @@ def build_web_app(
         session_seconds=session_hours * 3600,
         secure_cookies=secure_cookies,
         clock=clock,
+        hash_slots=asyncio.Semaphore(max_concurrent_hashes),
+        hash_wait_seconds=hash_wait_seconds,
     )
 
     # -- guards ---------------------------------------------------------------
@@ -502,6 +519,23 @@ def build_web_app(
             return denied
         return login_page(request, new_nonce())
 
+    async def hash_password_check(username: str, password: str) -> bool | None:
+        """``verify`` under the hash cap; ``None`` when no slot came free in time."""
+
+        try:
+            await asyncio.wait_for(
+                state.hash_slots.acquire(), timeout=state.hash_wait_seconds
+            )
+        except TimeoutError:
+            return None
+        work = asyncio.ensure_future(
+            run_in_threadpool(verify, state.credentials, username, password)
+        )
+        # The slot is freed when the hash has really finished, even if this
+        # request is cancelled (a client that hangs up) while the thread runs.
+        work.add_done_callback(lambda _: state.hash_slots.release())
+        return await asyncio.shield(work)
+
     async def login(request: Request) -> Response:
         denied = check_host(request) or check_origin(request)
         if denied is not None:
@@ -524,9 +558,14 @@ def build_web_app(
             return refuse(403, "invalid form token")
         username = form.get("username", "")
         password = form.get("password", "")
-        accepted = await run_in_threadpool(
-            verify, state.credentials, username, password
-        )
+        accepted = await hash_password_check(username, password)
+        if accepted is None:
+            # Busy, not a failed sign-in: nothing is counted against the address.
+            return PlainTextResponse(
+                "the sign-in is busy; try again in a moment",
+                status_code=503,
+                headers={"Retry-After": str(HASH_RETRY_AFTER_SECONDS)},
+            )
         if not accepted:
             state.record_failure(address)
             # The same answer for a wrong user name and a wrong password.

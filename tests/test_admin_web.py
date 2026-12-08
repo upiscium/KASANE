@@ -1286,3 +1286,127 @@ def test_every_page_declares_the_dark_colour_scheme(
         assert "style-src 'self'" in login.headers["content-security-policy"]
 
     run_client(app, scenario)
+
+
+# -- cap on concurrent password hashing (#128) ------------------------------------
+def test_at_most_the_capped_number_of_hashes_run_at_once(
+    service: TrustService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    lock = threading.Lock()
+    running = 0
+    peak = 0
+    gate = threading.Event()
+
+    def slow_verify(*args: Any) -> bool:
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        gate.wait(5)
+        with lock:
+            running -= 1
+        return False
+
+    monkeypatch.setattr(admin_web, "verify", slow_verify)
+    app = make_app(service, max_concurrent_hashes=2, hash_wait_seconds=30)
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        results: list[int] = []
+
+        async def attempt() -> None:
+            results.append((await log_in(client)).status_code)
+
+        async def release_later() -> None:
+            while peak < 2:
+                await anyio.sleep(0.01)
+            await anyio.sleep(0.2)  # a third hash would have started by now
+            assert peak == 2
+            gate.set()
+
+        async with anyio.create_task_group() as group:
+            for _ in range(5):
+                group.start_soon(attempt)
+            group.start_soon(release_later)
+        assert results == [401] * 5
+
+    run_client(app, scenario)
+    assert peak == 2
+
+
+def test_a_sign_in_that_cannot_get_a_slot_is_answered_503_and_not_counted(
+    service: TrustService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    gate = threading.Event()
+
+    def slow_verify(*args: Any) -> bool:
+        gate.wait(5)
+        return False
+
+    monkeypatch.setattr(admin_web, "verify", slow_verify)
+    app = make_app(service, max_concurrent_hashes=1, hash_wait_seconds=0.2)
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        outcome: dict[str, int] = {}
+
+        async def first() -> None:
+            outcome["first"] = (await log_in(client)).status_code
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(first)
+            await anyio.sleep(0.1)  # the first sign-in holds the only slot
+            busy = await log_in(client)
+            assert busy.status_code == 503
+            assert busy.headers["Retry-After"] == "2"
+            gate.set()
+        assert outcome["first"] == 401
+
+    run_client(app, scenario)
+
+
+def test_busy_answers_do_not_lock_an_address_out(
+    service: TrustService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    gate = threading.Event()
+    real_verify = admin_web.verify
+
+    def gated(*args: Any) -> bool:
+        if not gate.is_set():
+            gate.wait(5)
+        return real_verify(*args)
+
+    monkeypatch.setattr(admin_web, "verify", gated)
+    app = make_app(service, max_concurrent_hashes=1, hash_wait_seconds=0.05)
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        async def holder() -> None:
+            await log_in(client, password="wrong password here")
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(holder)
+            await anyio.sleep(0.1)
+            for _ in range(admin_web.LOGIN_FAILURES + 2):
+                assert (await log_in(client)).status_code == 503
+            gate.set()
+        # Not one 503 counted as a failure: the right password still signs in.
+        assert (await log_in(client)).status_code == 303
+
+    run_client(app, scenario)
+
+
+def test_the_slot_is_freed_after_each_sign_in(service: TrustService) -> None:
+    app = make_app(service, max_concurrent_hashes=1, hash_wait_seconds=0.5)
+
+    async def scenario(client: httpx2.AsyncClient) -> None:
+        for _ in range(3):
+            assert (
+                await log_in(client, password="wrong password here")
+            ).status_code == 401
+        assert (await log_in(client)).status_code == 303
+
+    run_client(app, scenario)
