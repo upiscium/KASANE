@@ -1374,6 +1374,62 @@ def test_a_number_inside_a_word_must_be_carried_by_the_claims() -> None:
     assert condense_context("Use v2 now.", ["Use v2 now"]) == ""
 
 
+def test_an_ellipsis_does_not_split_a_sentence() -> None:
+    # "Wait..." alone would be judged (and dropped) as a sentence of its own,
+    # leaving the broken fragment "go now." behind (#130).
+    context = "Wait... go now."
+
+    assert condense_context(context, ["Wait before it ends"]) == context
+    assert condense_context("Wait\u2026 go now.", ["Wait before it ends"]) == (
+        "Wait\u2026 go now."
+    )
+    # An ordinary full stop still ends a sentence.
+    assert condense_context("Wait. Go now.", ["Wait here"]) == "Go now."
+
+
+def test_modal_words_must_be_carried_by_the_claims() -> None:
+    claim = ["The system must not rotate keys during backups"]
+
+    # Same polarity, other modality: the context says something the claim does not.
+    for sentence in (
+        "The system should not rotate keys during backups.",
+        "The system can not rotate keys during backups.",
+        "The system shouldn't rotate keys during backups.",
+        "The system might not rotate keys during backups.",
+    ):
+        assert condense_context(sentence, claim) == sentence
+    # The same words as the claim are still a repeat.
+    assert condense_context("The system must not rotate keys.", claim) == ""
+
+
+def test_negation_polarity_is_kept() -> None:
+    assert (
+        condense_context(
+            "The system rotates keys during backups.",
+            ["Keys are not rotated during backups"],
+        )
+        == "The system rotates keys during backups."
+    )
+
+
+def test_words_sharing_five_letters_are_not_told_apart_by_design() -> None:
+    # Decision (#130): the five-letter stem is what lets rotate/rotated/rotation
+    # meet; the price is that "private" and "privacy" collide.  A collision can
+    # only drop a sentence whose other terms the claims also carry (60% share, all
+    # numbers and negations), so it is accepted and pinned here.
+    assert (
+        condense_context("Store the privacy notice.", ["Store the private key"]) == ""
+    )
+
+
+def test_cjk_markers_are_substring_matches_by_design() -> None:
+    # Decision (#130): a marker found inside a longer word ("ず" in "ずっと") keeps
+    # the sentence.  That can only keep more, never drop more.
+    context = "証明書をずっと更新する。"
+
+    assert condense_context(context, ["証明書を更新する"]) == context
+
+
 def test_the_capsule_context_drops_what_the_claims_say(
     repository: VaultRepository,
 ) -> None:
