@@ -33,9 +33,10 @@ DEFAULT_USER = "operator"
 USER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
 SALT_BYTES = 16
 KEY_BYTES = 32
-# scrypt cost: N=2**15, r=8, p=1 needs about 32 MiB and takes about 0.1 s; the
+# scrypt cost: N=2**17, r=8, p=1 (the OWASP minimum) needs about 128 MiB and takes
+# about 0.3 s; files written with the older N=2**15 default keep verifying; the
 # parameters live in the file, so a stronger setting needs no code change.
-DEFAULT_N = 2**15
+DEFAULT_N = 2**17
 DEFAULT_R = 8
 DEFAULT_P = 1
 _N_RANGE = (2**4, 2**20)
