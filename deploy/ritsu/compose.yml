@@ -113,6 +113,13 @@ services:
       - 127.0.0.1:8000
       - --allowed-host
       - ${KASANE_REVIEW_HOST:-127.0.0.1:18200}
+      # Behind a TLS proxy: its address (so the scheme and the client address are read
+      # from X-Forwarded-*). Empty (the default) trusts no proxy.
+      - --forwarded-allow-ips
+      - ${KASANE_PROXY_IP:-}
+    environment:
+      # "1" marks the cookies Secure even when the proxy does not forward the scheme.
+      KASANE_ADMIN_COOKIE_SECURE: ${KASANE_REVIEW_COOKIE_SECURE:-}
     ports:
       - "${KASANE_REVIEW_BIND:-127.0.0.1}:${KASANE_REVIEW_PORT:-18200}:8000"
     volumes:

@@ -132,7 +132,12 @@ def _parser() -> argparse.ArgumentParser:
     web.add_argument(
         "--cookie-secure",
         action="store_true",
-        help="mark the session cookie Secure (use behind a TLS reverse proxy)",
+        # A compose file cannot switch a flag on and off, so the environment
+        # variable KASANE_ADMIN_COOKIE_SECURE=1 (or true/yes/on) does the same.
+        default=os.environ.get("KASANE_ADMIN_COOKIE_SECURE", "").strip().lower()
+        in {"1", "true", "yes", "on"},
+        help="mark the session cookie Secure (use behind a TLS reverse proxy); "
+        "also set by KASANE_ADMIN_COOKIE_SECURE=1",
     )
     web.add_argument(
         "--forwarded-allow-ips",

@@ -175,7 +175,7 @@ kasane-admin web --port 9100 --session-hours 72   # a non-default port and a 72-
   ```
 
   On NixOS the same as `systemd.services.kasane-review` with `serviceConfig.ExecStart`, `User`, `StateDirectory = "kasane"` and `Restart = "on-failure"`.
-- **Behind a TLS reverse proxy** (recommended as soon as it leaves the machine): listen on the address the proxy reaches, pass `--allow-non-loopback --allowed-host <the name clients use>`, add `--cookie-secure`, and trust the proxy's `X-Forwarded-For` with `--forwarded-allow-ips <proxy address>` so the throttle sees the real client (otherwise every client looks like the proxy and shares one allowance). The proxy must pass the `Host` header through. `X-Forwarded-For` from any other address is ignored, so the throttle keys on the real peer address; a client that can reach the page directly as well as through the proxy is throttled by its own address in each path.
+- **Behind a TLS reverse proxy** (recommended as soon as it leaves the machine): listen on the address the proxy reaches, pass `--allow-non-loopback --allowed-host <the name clients use>`, add `--cookie-secure` (or `KASANE_ADMIN_COOKIE_SECURE=1`; the RITSU compose file reads `KASANE_REVIEW_COOKIE_SECURE` and `KASANE_PROXY_IP` from `.env`), and trust the proxy's `X-Forwarded-For` with `--forwarded-allow-ips <proxy address>` so the throttle sees the real client (otherwise every client looks like the proxy and shares one allowance). The proxy must pass the `Host` header through. `X-Forwarded-For` from any other address is ignored, so the throttle keys on the real peer address; a client that can reach the page directly as well as through the proxy is throttled by its own address in each path.
 
 ### Security model
 
