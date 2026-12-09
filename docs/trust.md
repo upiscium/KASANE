@@ -194,16 +194,60 @@ What it is not: not a multi-user system (one account, one operator identity `ope
 
 ## What not to store
 
-`private/<scope>` only *labels* restricted-audience knowledge; KASANE has no
-access control yet, and scope selectors narrow retrieval but never authorize.
-**Never store secrets, credentials or personal data in KASANE**, in any
-namespace. Writes default to all namespaces on that premise (owner decision,
-#39).
+`private/<scope>` only *labels* restricted-audience knowledge. KASANE has no
+per-caller access control, but a server instance can be limited to chosen scopes
+(next section). **Never store secrets, credentials or personal data in KASANE**,
+in any namespace. Writes default to all namespaces on that premise (owner
+decision, #39).
+
+## Read scopes per server instance (#69)
+
+`kasane-mcp serve --read-scope project/kasane --read-scope global` (or
+`KASANE_READ_SCOPES=project/kasane,global`; an empty value is refused, never
+"everything") limits what this instance serves. The scopes are server
+configuration, the same grammar as a request's `scope`, matched by path
+boundary: `project/kasane` covers `vault://project/kasane/...` and not
+`vault://project/kasane-evil/...`. Omitted: every scope, `private/*` included
+(unchanged).
+
+Guarantees (tests cover Level 0, the provider calls of Level 1, the MCP layer and the intake tools; Level 2 reads through the same filter but has no separate test):
+
+- **Retrieval at every level** (0, 1, 2; every mode) reads the Vault through one
+  filter: a record outside the scopes is never a candidate, never counted in a
+  diagnostic, and never reaches an index, an embedding provider, a reranker or an
+  LLM. This holds even if a request's `scope` names it, and even without the
+  MCP-level check below.
+- A request that names a selector **outside** the scopes (another project,
+  `private/*`, a prefix lookalike, `global` when it is not served, or a selector
+  *broader* than the allowed one) is **refused as a whole** (`scope refused:`, a
+  tool error); it is not narrowed silently. The message names only the caller's
+  own selector, never the configured scopes. A request without `scope` gets
+  everything the instance serves (or `--default-scope`, which must lie inside the
+  read scopes or startup fails).
+- **Intake tools** (`--allow-write`) obey the same scopes: a proposal is not
+  blocked by, compared with or shown unreadable knowledge, a proposal into an
+  unreadable namespace is refused, and corroborate/verify/outcome on an
+  unreadable ref get the same refusal whether or not it exists.
+- A scoped instance uses its own derived lexical index file (named after its
+  scopes) so it never rewrites the unscoped one.
+
+Not guaranteed:
+
+- **No caller identity.** The limit is per *instance*, not per agent: everyone
+  who can reach the instance gets the same scopes. Behind a gateway KASANE does
+  not see who calls (see the RITSU integration notes); to separate agents, run one
+  instance per scope set.
+- The Vault file, its derived indexes, the Level 2 run log
+  (`KASANE_LIBRARIAN_LOG`) and the admin tools (`kasane-admin`, the web page) are
+  **not** covered: anyone who can read those files or run those tools sees
+  everything. Scoping is not encryption.
+- Scopes limit what is *served*; they do not stop someone from storing a secret
+  in a readable namespace. The rule above (never store secrets) stands.
 
 ## Known limits
 
 - Two sessions of the same model can make correlated errors; enable
   `require_distinct_models` once more than one model writes to the Vault.
 - Stored text becomes context for future agents. Size bounds, required sources,
-  write-scope allowlists, and (with #41) trust labels are the mitigations.
+  write-scope and read-scope allowlists, and (with #41) trust labels are the mitigations.
 - No Refine/send-back action in this version.
