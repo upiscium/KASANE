@@ -23,6 +23,7 @@ from jsonschema import Draft202012Validator
 from mcp.server import Server, ServerRequestContext
 
 from kasane.contracts import ContractViolationError, default_schema_dir, load_schema
+from kasane.scopes import ReadScopeError, selectors_outside
 from kasane.trust import (
     AgentContext,
     DuplicateKnowledgeError,
@@ -224,6 +225,7 @@ def build_server(
     *,
     write: WriteAccess | None = None,
     default_scope: Sequence[str] | None = None,
+    read_scopes: Sequence[str] | None = None,
     schema_dir: Path | None = None,
 ) -> Server[Any]:
     schemas: dict[str, dict[str, Any]] = {TOOL_NAME: load_request_schema(schema_dir)}
@@ -241,7 +243,7 @@ def build_server(
         for name, schema in schemas.items()
     ]
     handlers: dict[str, Callable[[dict[str, Any]], types.CallToolResult]] = {
-        TOOL_NAME: lambda args: _retrieve(backend, args, default_scope)
+        TOOL_NAME: lambda args: _retrieve(backend, args, default_scope, read_scopes)
     }
     write_handlers: dict[
         str, Callable[[dict[str, Any], AgentContext], types.CallToolResult]
@@ -291,11 +293,22 @@ def _retrieve(
     backend: RetrievalBackend,
     args: dict[str, Any],
     default_scope: Sequence[str] | None = None,
+    read_scopes: Sequence[str] | None = None,
 ) -> types.CallToolResult:
-    if default_scope and "scope" not in args:
-        # The contract's own default is ["global"]; the server operator can
-        # widen it so project knowledge is found without every caller asking.
-        args = {**args, "scope": list(default_scope)}
+    if "scope" not in args:
+        if default_scope:
+            # The contract's own default is ["global"]; the server operator can
+            # widen it so project knowledge is found without every caller asking.
+            args = {**args, "scope": list(default_scope)}
+        elif read_scopes is not None:
+            # A scoped server's default is everything it may serve (the contract
+            # default "global" may not be one of its scopes).
+            args = {**args, "scope": list(read_scopes)}
+    if read_scopes is not None:
+        try:
+            _require_within(args.get("scope"), read_scopes)
+        except ReadScopeError as exc:
+            return _tool_error(f"scope refused: {exc}")
     try:
         result = backend.retrieve(args)
     except ValueError as exc:
@@ -312,6 +325,24 @@ def _retrieve(
         diagnostics.unsent_counter_record_count,
     )
     return _structured(artifact, is_error=result.error is not None)
+
+
+def _require_within(scope: Any, read_scopes: Sequence[str]) -> None:
+    """Refuse a request that names a selector outside the server's read scopes.
+
+    Only the caller's own selector is named in the message, never the
+    configured scopes.  The retrieval service filters records by the same scopes
+    independently, so this check only makes the refusal explicit.
+    """
+
+    if not isinstance(scope, list) or not all(isinstance(item, str) for item in scope):
+        # A server with read scopes does not forward a scope it cannot check.
+        raise ReadScopeError("scope must be a list of selectors")
+    outside = selectors_outside(scope, read_scopes)
+    if outside:
+        raise ReadScopeError(
+            f"{outside[0]!r} is outside the read scopes this server serves"
+        )
 
 
 def _propose(

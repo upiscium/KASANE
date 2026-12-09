@@ -21,6 +21,7 @@ from kasane.retrieval.openai_embeddings import level1_providers_from_env
 from kasane.retrieval.openai_llm import llm_provider_from_env
 from kasane.retrieval.request import parse_retrieval_request
 from kasane.retrieval.service import Level0RetrievalService, Level1RetrievalService
+from kasane.scopes import selectors_outside
 from kasane.trust import AgentContext, TrustPolicyConfig, TrustService
 from kasane.vault.repository import VaultRepository
 
@@ -30,6 +31,7 @@ ACTOR_ENV = "KASANE_ACTOR"
 MODEL_ENV = "KASANE_MODEL"
 SESSION_ENV = "KASANE_SESSION"
 SCOPES_ENV = "KASANE_WRITE_SCOPES"
+READ_SCOPES_ENV = "KASANE_READ_SCOPES"
 DEFAULT_SCOPES_ENV = "KASANE_DEFAULT_SCOPES"
 IDENTITY_HEADER_ENV = "KASANE_TRUSTED_IDENTITY_HEADER"
 TRANSPORT_ENV = "KASANE_MCP_TRANSPORT"
@@ -107,6 +109,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="independence key; defaults to a fresh id per server process",
     )
     serve.add_argument(
+        "--read-scope",
+        action="append",
+        dest="read_scopes",
+        help="scope this server may serve (repeatable), e.g. project/kasane or "
+        "global; a request cannot widen it; omitted = everything, including "
+        "private/* (docs/trust.md)",
+    )
+    serve.add_argument(
         "--write-scope",
         action="append",
         dest="write_scopes",
@@ -137,17 +147,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     vault = _require_vault(parser, args.vault)
     repository = VaultRepository(vault)
+    args.read_scope_values = _read_scopes(parser, args)
     # One policy config for retrieval labels and intake, so T2 means the
     # same thing in capsules and in the approval queue.
     policy = TrustPolicyConfig()
-    service = Level0RetrievalService(repository, args.index, trust_policy=policy)
+    service = Level0RetrievalService(
+        repository,
+        args.index,
+        trust_policy=policy,
+        read_scopes=args.read_scope_values,
+    )
     service.rebuild_index()
     write = (
         _write_access(parser, args, repository, policy) if args.allow_write else None
     )
     default_scope = _default_scope(parser, args.default_scopes)
+    _require_default_within_read(parser, default_scope, args.read_scope_values)
     backend = _retrieval_backend(parser, service)
-    server = build_server(backend, write=write, default_scope=default_scope)
+    server = build_server(
+        backend,
+        write=write,
+        default_scope=default_scope,
+        read_scopes=args.read_scope_values,
+    )
 
     if args.transport == "streamable-http":
         import uvicorn
@@ -277,6 +299,49 @@ def _default_scope(
     return values
 
 
+def _read_scopes(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> list[str] | None:
+    values: list[str] | None = args.read_scopes
+    if values is None and (env := os.environ.get(READ_SCOPES_ENV)) is not None:
+        values = [value.strip() for value in env.split(",") if value.strip()]
+        if not values:
+            # An empty value must not silently mean "everything".
+            parser.exit(
+                2,
+                f"kasane-mcp: {READ_SCOPES_ENV} is set but empty; unset it to serve "
+                "every scope or list at least one\n",
+            )
+    if values is None:
+        return None
+    probe = {
+        "schema_version": "0.1",
+        "query": "probe",
+        "mode": "fast",
+        "scope": values,
+        "budget": {"max_tokens": 1, "max_bytes": 1, "max_evidence_items": 1},
+    }
+    try:
+        parse_retrieval_request(probe)  # same grammar as a request selector
+    except ValueError as exc:
+        parser.exit(2, f"kasane-mcp: invalid --read-scope: {exc}\n")
+    return values
+
+
+def _require_default_within_read(
+    parser: argparse.ArgumentParser,
+    default_scope: Sequence[str] | None,
+    read_scopes: Sequence[str] | None,
+) -> None:
+    outside = selectors_outside(default_scope or [], read_scopes)
+    if outside:
+        parser.exit(
+            2,
+            f"kasane-mcp: --default-scope {outside[0]!r} is outside the --read-scope "
+            "values\n",
+        )
+
+
 def _gateway_write_access(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
@@ -302,7 +367,12 @@ def _gateway_write_access(
         )
     scopes = _write_scopes(parser, args)
     return WriteAccess(
-        TrustService(repository, policy, write_scopes=scopes),
+        TrustService(
+            repository,
+            policy,
+            write_scopes=scopes,
+            read_scopes=args.read_scope_values,
+        ),
         identity_header=header,
         model=args.model,
     )
@@ -331,7 +401,15 @@ def _write_access(
     except ValueError as exc:
         parser.exit(2, f"kasane-mcp: {exc}\n")
     scopes = _write_scopes(parser, args)
-    return WriteAccess(TrustService(repository, policy, write_scopes=scopes), agent)
+    return WriteAccess(
+        TrustService(
+            repository,
+            policy,
+            write_scopes=scopes,
+            read_scopes=args.read_scope_values,
+        ),
+        agent,
+    )
 
 
 def _write_scopes(

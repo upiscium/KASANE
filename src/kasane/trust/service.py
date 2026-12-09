@@ -12,6 +12,7 @@ from typing import Any
 
 from kasane.conditions import InvalidConditionError, validate_conditions
 from kasane.contracts import ContractViolationError, validate_contract
+from kasane.scopes import ref_in_scopes
 from kasane.vault.errors import (
     KnowledgeNotFoundError,
     StaleRevisionError,
@@ -149,6 +150,7 @@ class TrustService:
         config: TrustPolicyConfig | None = None,
         *,
         write_scopes: Sequence[str] | None = None,
+        read_scopes: Sequence[str] | None = None,
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
         duplicate_threshold: float = DEFAULT_DUPLICATE_THRESHOLD,
     ) -> None:
@@ -158,6 +160,9 @@ class TrustService:
         self.config = config or DEFAULT_POLICY
         # An empty list means "nowhere", not "everywhere".
         self.write_scopes = None if write_scopes is None else tuple(write_scopes)
+        # Readable scopes of the serving instance (#69): intake never touches,
+        # compares with or discloses a record outside them.
+        self.read_scopes = None if read_scopes is None else tuple(read_scopes)
         self.max_body_bytes = max_body_bytes
         self.duplicate_threshold = duplicate_threshold
 
@@ -780,6 +785,9 @@ class TrustService:
 
     def _require_writable(self, knowledge_ref: str) -> None:
         parse_knowledge_ref(knowledge_ref)  # malformed refs refused via _refusing
+        if not ref_in_scopes(knowledge_ref, self.read_scopes):
+            # Same answer whether or not the ref exists: nothing is disclosed.
+            raise TrustRejectedError(f"{knowledge_ref} is outside the allowed scopes")
         if not self._in_scope(knowledge_ref):
             raise TrustRejectedError(
                 f"{knowledge_ref} is outside the allowed write scopes"
@@ -789,6 +797,8 @@ class TrustService:
         try:
             namespace = parse_knowledge_ref(knowledge_ref).namespace
         except VaultError:
+            return False
+        if not ref_in_scopes(knowledge_ref, self.read_scopes):
             return False
         if self.write_scopes is None:
             return True

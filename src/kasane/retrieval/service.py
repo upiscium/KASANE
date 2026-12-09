@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import sqlite3
 import time
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from kasane.conditions import describe, unsent_counter_conditions
+from kasane.scopes import ref_in_scopes
 from kasane.trust.policy import TrustPolicyConfig
 from kasane.trust.policy import evaluate as evaluate_trust
 from kasane.vault.models import KnowledgeRecord, KnowledgeStatus
@@ -90,11 +92,24 @@ class Level0RetrievalService:
         token_counters: Mapping[str, ExactTokenCounter] | None = None,
         monotonic: Monotonic = time.perf_counter,
         trust_policy: TrustPolicyConfig | None = None,
+        read_scopes: Sequence[str] | None = None,
     ) -> None:
         canonical_path = repository.database_path
-        derived_path = Path(
-            index_path or canonical_path.with_suffix(".level0-index.db")
+        self.read_scopes = None if read_scopes is None else tuple(read_scopes)
+        # A scoped instance indexes only the records it may read, so it must not
+        # share the unscoped default index file (the two would rebuild it in turn).
+        default_index = (
+            canonical_path.with_suffix(".level0-index.db")
+            if self.read_scopes is None
+            else canonical_path.with_suffix(
+                ".level0-index."
+                + hashlib.sha256(
+                    "\n".join(sorted(self.read_scopes)).encode()
+                ).hexdigest()[:12]
+                + ".db"
+            )
         )
+        derived_path = Path(index_path or default_index)
         if derived_path.resolve() == canonical_path.resolve():
             raise ValueError("derived lexical index must not be the canonical Vault DB")
         self.repository = repository
@@ -108,7 +123,21 @@ class Level0RetrievalService:
     def rebuild_index(self) -> str:
         """Explicitly rebuild disposable lexical state from canonical records."""
 
-        return self.index.rebuild(self.repository.list_knowledge()).watermark
+        return self.index.rebuild(self.visible_records()).watermark
+
+    def visible_records(self) -> list[KnowledgeRecord]:
+        """Every record this instance may read (all, or within ``read_scopes``).
+
+        The single door through which retrieval at every level reads the Vault:
+        a record outside the instance's read scopes never becomes a candidate,
+        is never counted in a diagnostic and never reaches an index, an embedding
+        or an LLM, whatever the request's ``scope`` says (#69).
+        """
+
+        records = self.repository.list_knowledge()
+        if self.read_scopes is None:
+            return records
+        return [r for r in records if ref_in_scopes(r.knowledge_ref, self.read_scopes)]
 
     def retrieve(self, request_value: Mapping[str, Any]) -> RetrievalResult:
         started = self._monotonic()
@@ -127,7 +156,7 @@ class Level0RetrievalService:
                 started=started,
             )
 
-        records = self.repository.list_knowledge()
+        records = self.visible_records()
         sync = self.index.synchronize(records)
         eligible, counts = self._eligible_records(records, request)
         try:
@@ -774,7 +803,7 @@ class Level1RetrievalService:
                 path=(0, 1),
             )
         try:
-            records = self.level0.repository.list_knowledge()
+            records = self.level0.visible_records()
             eligible, counts = self.level0._eligible_records(records, request)
             self.level0.index.synchronize(records)
             lexical = [
@@ -1073,7 +1102,7 @@ class Level1RetrievalService:
         librarian_diagnostics: LibrarianDiagnostics | None = None
         librarian_outcome: LibrarianResult | None = None
         try:
-            records = self.level0.repository.list_knowledge()
+            records = self.level0.visible_records()
             eligible, counts = self.level0._eligible_records(records, request)
             by_ref = {record.knowledge_ref: record for record in eligible}
             task_text = _task_text(request)

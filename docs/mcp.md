@@ -104,6 +104,7 @@ Identity is server configuration, never tool input:
 | `--model` | `KASANE_MODEL` | Model behind the writer (required) |
 | `--session` | `KASANE_SESSION` | Independence key; default: fresh id per server process |
 | `--write-scope` | `KASANE_WRITE_SCOPES` (comma-separated) | Allowed namespaces, e.g. `project/kasane`; omitted = all |
+| `--read-scope` | `KASANE_READ_SCOPES` (comma-separated) | Scopes this instance serves (reads and intake), e.g. `project/kasane`; a request cannot widen them; omitted = all (#69, docs/trust.md) |
 
 ```sh
 uv run kasane-mcp serve --vault ~/.local/state/KASANE/vault.db \
@@ -115,6 +116,12 @@ new session, so an agent that restarts its MCP server counts as a *different*
 independent participant and can corroborate its own earlier proposal. This is
 the accepted weak-independence risk of #40; pin `--session` per agent, and
 enable `require_distinct_models` once several models write.
+
+**Read scopes:** `--read-scope` limits what the instance serves, for retrieval at
+every level and for the intake tools; a request naming a selector outside it is
+refused (`scope refused`), a request without `scope` gets everything served. It is
+per instance, not per caller: see "Read scopes per server instance" in
+docs/trust.md for the guarantees and what is not covered.
 
 **Scopes:** `--write-scope` also bounds duplicate checks and `similar` hints, so
 a scoped writer never sees or is blocked by knowledge outside its scopes.
