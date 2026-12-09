@@ -121,7 +121,12 @@ def assemble_level2(
 # A context sentence is dropped when at least this share of its terms already
 # appears in the capsule's claims (#117).
 CONTEXT_COVERED_SHARE = 0.6
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[\u3002\uff01\uff1f])")
+# A full stop ends a sentence, an ellipsis ("...", "…") does not: "Wait... go
+# now." is one sentence, and judging "Wait..." alone could drop it and leave a
+# broken fragment (#130).
+_SENTENCE_END = re.compile(
+    r"(?<=[!?])\s+|(?<=[^.\u2026]\.)\s+|(?<=[\u3002\uff01\uff1f])"
+)
 _NUMBER = re.compile(r"\d+(?:[.:,]\d+)*")  # 3.5, 02:00, 1,000 stay whole
 _WORD = re.compile(r"\d+(?:[.:,]\d+)*|\w+")
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
@@ -192,6 +197,61 @@ _EXACT_WORDS = frozenset(
         "aren",
         "won",
         "wasn",
+        "weren",
+        "didn",
+        "hasn",
+        "haven",
+        "hadn",
+        # Modality is part of what a sentence says: "should" is not "must".
+        "should",
+        "shall",
+        "can",
+        "could",
+        "might",
+        "will",
+        "would",
+        "shouldn",
+        "mustn",
+        "couldn",
+        "wouldn",
+        "need",
+        "needs",
+        "required",
+        "optional",
+        "recommended",
+        "forbidden",
+        "prohibited",
+    }
+)
+# The words of _EXACT_WORDS that negate.  A claim that negates must be matched by
+# a sentence that negates the same way: "Keys are not rotated" does not cover
+# "The system rotates keys" (#130).
+_NEGATIONS = frozenset(
+    {
+        "no",
+        "not",
+        "never",
+        "none",
+        "nor",
+        "without",
+        "cannot",
+        "don",
+        "doesn",
+        "isn",
+        "aren",
+        "won",
+        "wasn",
+        "weren",
+        "didn",
+        "hasn",
+        "haven",
+        "hadn",
+        "shouldn",
+        "mustn",
+        "couldn",
+        "wouldn",
+        "forbidden",
+        "prohibited",
     }
 )
 
@@ -247,6 +307,7 @@ def condense_context(context: str, claim_statements: list[str]) -> str:
         return context
     claims_text = " ".join(claim_statements)
     covered = _terms(claims_text)
+    claim_terms = [_terms(statement) for statement in claim_statements]
     covered_guards = _guards(claims_text)
     kept: list[str] = []
     for sentence in _SENTENCE_END.split(context):
@@ -258,9 +319,18 @@ def condense_context(context: str, claim_statements: list[str]) -> str:
         # sentence that says "not", "only" or "24" where the claims do not is
         # not a repeat.
         exact = {t for t in terms if _NUMBER.fullmatch(t) or t in _EXACT_WORDS}
+        # The claim that says most of this sentence must not negate where the
+        # sentence does not (the sentence would contradict it, not repeat it).
+        # A tie goes to the claim that negates (so the order of the claims does not
+        # decide whether the sentence is kept).
+        closest = max(
+            claim_terms,
+            key=lambda claim: (len(claim & terms), len(claim & _NEGATIONS)),
+        )
         redundant = (
             bool(terms)
             and exact <= covered
+            and (closest & _NEGATIONS) <= (terms & _NEGATIONS)
             and _guards(sentence) <= covered_guards
             and len(terms & covered) >= CONTEXT_COVERED_SHARE * len(terms)
         )
