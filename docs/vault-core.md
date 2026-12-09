@@ -55,3 +55,9 @@ The event table stores `event_id`, logical `knowledge_ref`, state `revision`, ac
 ## OKF preservation boundary
 
 Knowledge state preserves type, title, body, stability, tags, scope, applicability, counterconditions, sources, provenance, generated metadata, verification metadata, freshness, timestamps, status, and revision. Structured values cross a strict JSON boundary and are stored with sorted keys, compact separators, UTF-8 text, and non-finite numbers rejected. Python repr and pickle are not used. Full OKF import/export remains outside v0.1.
+
+### Decision: no OKF import/export for now (Issue #70, 2026-12-09)
+
+The owner decided **not to build OKF import/export now**. Reasons: no interchange requirement and no OKF format version have been fixed, so a format would be invented rather than implemented; Vault Core already preserves the fields listed above, so nothing is lost by waiting; and an export written speculatively would freeze a format that nobody has asked for. Today `okf` appears only as a `source_type` label on a source (a record may say it came from OKF material); there is no export or import command.
+
+It is reopened by a **concrete interchange need** (another system that must read or write Vault knowledge). A future Task would have to specify at least: the format name and version; an export command; an import command into a fresh Vault; and a **verified round trip** (export, then import into a fresh Vault) that preserves provenance, the effects of events (the event history itself is append-only and is not rewritten by an import), and lifecycle state (status, revision, verification metadata), with a test for each.
