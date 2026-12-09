@@ -330,13 +330,14 @@ def _retrieve(
 def _require_within(scope: Any, read_scopes: Sequence[str]) -> None:
     """Refuse a request that names a selector outside the server's read scopes.
 
-    Only the caller's own selectors are named in the message, never the
+    Only the caller's own selector is named in the message, never the
     configured scopes.  The retrieval service filters records by the same scopes
     independently, so this check only makes the refusal explicit.
     """
 
     if not isinstance(scope, list) or not all(isinstance(item, str) for item in scope):
-        return  # malformed: the request parser reports it
+        # A server with read scopes does not forward a scope it cannot check.
+        raise ReadScopeError("scope must be a list of selectors")
     outside = selectors_outside(scope, read_scopes)
     if outside:
         raise ReadScopeError(

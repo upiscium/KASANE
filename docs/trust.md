@@ -202,7 +202,9 @@ decision, #39).
 
 ## Read scopes per server instance (#69)
 
-`kasane-mcp serve --read-scope project/kasane --read-scope global` (or
+`kasane-mcp serve --read-scope project/kasane --read-scope global` (any namespace
+of the request grammar: `global`, `project/<name>`, `research/<name>`,
+`private/<name>`) (or
 `KASANE_READ_SCOPES=project/kasane,global`; an empty value is refused, never
 "everything") limits what this instance serves. The scopes are server
 configuration, the same grammar as a request's `scope`, matched by path
@@ -210,7 +212,7 @@ boundary: `project/kasane` covers `vault://project/kasane/...` and not
 `vault://project/kasane-evil/...`. Omitted: every scope, `private/*` included
 (unchanged).
 
-Guarantees (tests cover Level 0, the provider calls of Level 1, the MCP layer and the intake tools; Level 2 reads through the same filter but has no separate test):
+Guarantees (tests cover Level 0, the provider and LLM calls of Levels 1 and 2, the MCP layer and the intake tools):
 
 - **Retrieval at every level** (0, 1, 2; every mode) reads the Vault through one
   filter: a record outside the scopes is never a candidate, never counted in a
@@ -228,8 +230,10 @@ Guarantees (tests cover Level 0, the provider calls of Level 1, the MCP layer an
   blocked by, compared with or shown unreadable knowledge, a proposal into an
   unreadable namespace is refused, and corroborate/verify/outcome on an
   unreadable ref get the same refusal whether or not it exists.
-- A scoped instance uses its own derived lexical index file (named after its
-  scopes) so it never rewrites the unscoped one.
+- By default a scoped instance uses its own derived lexical index file (named
+  after its scopes) so it never rewrites the unscoped one. With an explicit
+  `--index` / `KASANE_INDEX_PATH` the operator is responsible for giving each
+  instance its own file; two instances with the same scopes share one.
 
 Not guaranteed:
 
@@ -241,6 +245,9 @@ Not guaranteed:
   (`KASANE_LIBRARIAN_LOG`) and the admin tools (`kasane-admin`, the web page) are
   **not** covered: anyone who can read those files or run those tools sees
   everything. Scoping is not encryption.
+- **Promotion** to canonical is the human approval step (`kasane-admin`, the
+  web page); it is not limited by read scopes, and the issue's "promotion scopes"
+  are not implemented (the task contract asks for read scopes only).
 - Scopes limit what is *served*; they do not stop someone from storing a secret
   in a readable namespace. The rule above (never store secrets) stands.
 
