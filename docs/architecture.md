@@ -32,7 +32,7 @@ Retrieval scope selectors use the same namespace paths without the `vault://` pr
 
 ## Authority and OKF
 
-- **OKF** is a durable, portable knowledge representation for interchange.
+- **OKF** is a durable, portable knowledge representation for interchange. Import/export is **not implemented and not planned for now** (decision of 2026-12-09, #70; see the OKF section of [`vault-core.md`](vault-core.md)).
 - **Context Capsule** is a task-scoped, derived retrieval artifact.
 
 A capsule is not an OKF document and does not acquire canonical authority merely by being returned. Promotion to canonical knowledge is a separate, future workflow. Conversely, OKF import/export does not define retrieval ranking or capsule budgeting.

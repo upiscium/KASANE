@@ -38,7 +38,7 @@ Evidence levels: **unit** = automated tests only; **real client** = also exercis
 | Provenance, verification, freshness, lifecycle, scope on every record | Done | unit | `docs/vault-core.md` |
 | Transactional local store as canonical state; append-only event log | Done | unit | `src/kasane/vault/` |
 | Lexical index required for Level 0; vector index derived and rebuildable; vector DB never canonical | Done | unit | Derived indexes rebuilt from the Vault (`index.py`, `semantic_index.py`) |
-| OKF as portable import/export representation | Not started | doc only | Preservation boundary documented; no import/export: #70 |
+| OKF as portable import/export representation | Decided: not pursued for now (#70, 2026-12-09) | doc only | Preservation boundary documented in `docs/vault-core.md`, with the decision, the reasons and what a future Task must specify; no import/export exists. Reopen on a concrete interchange need |
 
 ## Namespaces, isolation and trust
 
