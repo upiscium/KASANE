@@ -342,6 +342,23 @@ def test_the_review_page_address_and_host_names_come_from_the_env_file(
     assert "review.example:8443,192.0.2.10:19000" in service["command"]
 
 
+def test_the_proxy_flags_are_off_by_default_and_come_from_the_env_file(
+    stack: Path,
+) -> None:
+    service = compose_config(stack, "review")["services"]["kasane-review"]
+    command = service["command"]
+    assert command[command.index("--forwarded-allow-ips") + 1] == ""
+    assert service["environment"]["KASANE_ADMIN_COOKIE_SECURE"] == ""
+
+    (stack / ".env").write_text(
+        "KASANE_PROXY_IP=10.12.1.1\nKASANE_REVIEW_COOKIE_SECURE=1\n"
+    )
+    service = compose_config(stack, "review")["services"]["kasane-review"]
+    command = service["command"]
+    assert command[command.index("--forwarded-allow-ips") + 1] == "10.12.1.1"
+    assert service["environment"]["KASANE_ADMIN_COOKIE_SECURE"] == "1"
+
+
 def test_the_review_command_is_accepted_by_the_real_cli_and_needs_a_login(
     stack: Path,
     tmp_path: Path,

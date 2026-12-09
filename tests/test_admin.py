@@ -496,3 +496,21 @@ def test_init_refuses_a_foreign_sqlite_database(
         .fetchall()
     )
     assert tables == [("users",)]  # untouched
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, False), ("", False), ("0", False), ("1", True), ("TRUE", True)],
+)
+def test_the_cookie_secure_flag_can_come_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: bool
+) -> None:
+    from kasane.admin import _parser
+
+    if value is None:
+        monkeypatch.delenv("KASANE_ADMIN_COOKIE_SECURE", raising=False)
+    else:
+        monkeypatch.setenv("KASANE_ADMIN_COOKIE_SECURE", value)
+
+    assert _parser().parse_args(["web"]).cookie_secure is expected
+    assert _parser().parse_args(["web", "--cookie-secure"]).cookie_secure is True
