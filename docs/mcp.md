@@ -318,7 +318,9 @@ Checked on 2026-12-01 against a Vault seeded by `kasane-mcp seed-fixture` (it co
 
 Friction found: OpenCode caches the MCP server list per project, so after changing `opencode.json` run `opencode mcp list` again (it showed the previous command until restarted); `uv run` as the server command failed to spawn from OpenCode, so use the installed `kasane-mcp` executable path instead.
 
-Not verified: Claude Code as the client, `context` values given as arrays through a real agent, and write tools with a real agent.
+3. **Claude Code 2.1.329** (stdio, temporary Vault, 2026-12-12) listed and called `kasane_retrieve`; array `context` values behaved as any-element matches (`{language:[go,python], environment:[dev,test]}` complete; `environment:[dev,prod]` suppressed by the counter-condition; `language:[go,rust]` no match). With `--write-scope`, `kasane_propose` succeeded; self-verification and an out-of-scope propose were refused.
+
+Not verified: Claude Code over Streamable HTTP or through the gateway, and `kasane_corroborate` / `kasane_report_outcome` with a real agent.
 
 ## Level 1 providers
 
