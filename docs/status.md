@@ -66,7 +66,7 @@ Git commit/PR as a Knowledge write path, Vector DB as canonical storage, mandato
 ## Open items in other areas
 
 - #40 (trust model) and #3 stay open as parents; this page does not close either (the owner decides).
-- Not verified anywhere: a native rerank model at Level 1 (adapter wiring checked against a mock only, 2026-12-12), the RITSU image build and registration on the production host, evaluation on real (non-synthetic) knowledge.
+- Level 1 reranks with embedding cosine similarity (`EmbeddingReranker`), which is the path in use on TSUMGI. The native `/rerank` adapter exists but is checked against a mock only (2026-12-12): no endpoint serves it, and it stays a feature request (#138), not a gap. Not verified anywhere: the RITSU image build and registration on the production host, evaluation on real (non-synthetic) knowledge.
 - Retrieval over 10,000 records takes about 0.45 s irrespective of conditions (`evaluation/conditional-latency/`); a separate scalability concern.
 
 ## Audit of #40 (trust model)
