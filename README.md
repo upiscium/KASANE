@@ -48,3 +48,7 @@ development. After GA:
   [`docs/status.md`](docs/status.md); open ideas are kept as Issues.
 
 Fork it if you need something different.
+
+## License
+
+BSD 3-Clause. See [`LICENSE`](LICENSE).
