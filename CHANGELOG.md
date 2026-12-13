@@ -4,7 +4,7 @@ KASANE has no earlier releases. This entry describes the first general-availabil
 release; the per-Issue record is in `git log`, and the requirement-by-requirement
 status is in [`docs/status.md`](docs/status.md).
 
-## GA
+## 0.2.0 (GA)
 
 ### Added
 
