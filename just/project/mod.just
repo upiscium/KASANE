@@ -1,13 +1,8 @@
 root := justfile_directory()
-bootstrap_script := root / ".automation/bin/project_bootstrap.py"
 environment_script := root / "just/project/environment.py"
 
 mod python 'python.just'
 mod? repository 'repository.just'
-
-[working-directory: root]
-bootstrap name='':
-    python3 {{quote(bootstrap_script)}} {{quote(name)}}
 
 [working-directory: root]
 environment:
