@@ -36,3 +36,15 @@ Python environment managed by uv and Nix; tasks run through Just.
 ```sh
 just project::check
 ```
+
+## Maintenance policy
+
+KASANE is feature-complete as of the GA release and is no longer under active
+development. After GA:
+
+- no new features are planned;
+- only serious bugs and security problems are fixed, on a best-effort basis;
+- known gaps are listed in [`CHANGELOG.md`](CHANGELOG.md) and
+  [`docs/status.md`](docs/status.md); open ideas are kept as Issues.
+
+Fork it if you need something different.
