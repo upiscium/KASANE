@@ -104,3 +104,20 @@ The same pair of runs with `qwen3.8-27b` ([before](report-before-shorten-unresol
 - **27B: the same answers, 7% smaller.** All 11 per-question retentions are identical, the claims and drift flags are unchanged, and the four absence-style claims ("does not specify ...") are present in both reports. Each question's capsule is 100-370 bytes smaller.
 - **4B: not comparable.** The small model's output differs between runs even at temperature 0 (10 answered against 9, 33 claims against 29), so the 0.5 to 0.6 and 4,259 to 4,152 differences are mostly the model, not the change. Nothing in the 4B run shows a regression, and nothing shows a gain either.
 - The run log keeps the model's full context; only the capsule's is condensed.
+
+## Final run before GA (0.2.0, 2026-12-13)
+
+One regression run of `qwen3.8-27b` on `main` after #134 (`condense_context` edge cases) and #137 (read scopes), same 11 questions, public TSUMGI docs ([report](report-ga-qwen3.8-27b.json); 449 records, no provider failures, run log chain intact):
+
+| | Level 0 | Level 2 (27B) | 27B after #117 |
+| --- | ---: | ---: | ---: |
+| Fact retention | 0.483 | 0.750 | 0.750 |
+| Expected document among the refs | 0.909 | 0.909 | 0.909 |
+| Mean capsule bytes | 2,791 | 3,417 | 3,365 |
+| Answered by Level 2 | - | 11 of 11 | 11 of 11 |
+| Model claims / drift-flag rate | - | 41 / 0.049 | 41 / 0.049 |
+| Mean time per question | 0.03 s | 22.5 s | - |
+
+Nothing got worse: retention, document hit rate, claim count and drift rate are identical to the #117 run. The capsule is 52 bytes larger, and Level 0 is 11 bytes larger, so the small difference is most likely the document set (the TSUMGI docs moved on since the earlier runs), not the code. One run, one model, one reader.
+
+**Still not measured:** a user-chosen or private Vault. The harness never reads a Vault, and sending private knowledge to an endpoint is the owner's decision; this stays an open limitation of the GA release.

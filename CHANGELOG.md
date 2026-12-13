@@ -30,8 +30,10 @@ status is in [`docs/status.md`](docs/status.md).
 
 ### Known limitations
 
-- Not verified: the RITSU image build and registration on the production host,
-  and evaluation on real (non-synthetic) knowledge.
+- Not verified: evaluation on a user-chosen or private Vault. Real-text
+  evaluation used the public TSUMGI documents only (one set, 11 questions).
+- The RITSU stack on the production host was set up by the owner
+  (reported 2026-12-13); no acceptance output is recorded here.
 - Claude Code was verified as an MCP client over stdio only.
 - Read scopes are per server instance, not per calling agent; promotion scopes
   do not exist. Multi-vault is not planned.
